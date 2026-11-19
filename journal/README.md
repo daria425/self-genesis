@@ -1,0 +1,9 @@
+# Architecture Decision Records
+
+| ADR | Title | Status | Date |
+| --- | ----- | ------ | ---- |
+| [0001](0001-recipe-data-mcmeta-snapshot.md) | Recipe data from a vendored mcmeta snapshot | accepted | 2026-11-19 |
+| [0002](0002-sim-rules.md) | Sim rules | accepted | 2026-11-19 |
+| [0003](0003-ilp-solver-pulp.md) | ILP solver with pulp | accepted | 2026-11-19 |
+| [0004](0004-tasks-and-grading.md) | Tasks and grading | accepted | 2026-11-19 |
+| [0005](0005-splits-and-sandbox-enforcement.md) | Task splits and structural sandbox enforcement | proposed | 2026-11-19 |

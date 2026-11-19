@@ -1,0 +1,94 @@
+# Self Genesis
+
+A Minecraft-based self-evolving agent. The agent revises its own scaffolding (prompts, memory, workflows and executable components) while the underlying model stays fixed.
+
+## Core idea
+
+The project rests on two things: a **task** the agent is given, and **evaluation criteria** that are measurable and can be improved against.
+
+- **Task:** craft a target item in a Minecraft-style crafting tree, with limited resources and time.
+- **Eval:** execute the agent's plan in a mini engine. Was it valid, was the target reached, and at what cost?
+
+The inputs are fixed: Minecraft source data, the goal and the evals. Everything in between is the part that gets improved.
+
+## The simulation
+
+- **State:** inventory, plus the tools held (pickaxe tier matters).
+- **Actions:** `get_recipe(item)`, `craft(item, n)`, `smelt(item)`, `gather(resource)`, `inventory()`.
+- **Raw materials:** non-craftable items are obtained through `gather`, which has a cost and a tool requirement (e.g. iron needs a stone pickaxe, diamonds need an iron pickaxe).
+- **Quirks to keep:** one log makes four planks, recipes accept any plank type, and smelting needs fuel. These are where agents trip up, which is what makes the eval interesting.
+
+## Evaluation
+
+The grader is code-based. It reads the **final inventory**, never the agent's text. Scoring goes beyond pass/fail, because a solver (BFS or a small ILP over the recipe graph) computes the optimal plan to compare against.
+
+| Metric          | Meaning                                                                                                |
+| --------------- | ------------------------------------------------------------------------------------------------------ |
+| Success         | Target item is in the inventory                                                                        |
+| Efficiency      | Steps taken vs. the optimal plan                                                                       |
+| Waste           | Raw resources consumed beyond the minimum                                                              |
+| Invalid actions | Number of failed actions                                                                               |
+| Failure reasons | Specific messages, e.g. `craft iron_pickaxe failed: missing 1 stick`, `smelt iron_ore failed: no fuel` |
+
+## What the agent can change
+
+After each round, the agent receives the evaluation data and decides which parts of its harness to change to improve results. Possible levers:
+
+- **Self-written tools:** e.g. `recipe_tree(item)` for full dependency expansion, `raw_cost(item, qty)` for total raw materials, `dry_run(plan)` to validate a plan before spending resources. Example: the agent notices it keeps doing recursive lookups by hand and proposes a tool for it.
+- **Planner code:** instead of reasoning step by step, the agent writes and refines a planning function (e.g. topological sort with memoization and quantity rounding), which the sim grades.
+- **Skill library (Voyager-style):** verified sub-plans such as "make iron pickaxe" are stored and reused as macros. What gets stored and how it is matched are both tunable.
+- **Lessons memory:** failures become rules (e.g. "yields round up, so craft 2 batches for 5 sticks"). Each rule goes through a regression check so it doesn't hurt tasks that already passed.
+- **Context formatting:** compact recipe table vs. raw JSON, tree vs. flat list. Data is always stored in one format; the harness decides how to present it to the LLM.
+- **Control flow:** plan-then-execute vs. ReAct, a critic pass before acting, replan-on-failure with a retry budget.
+
+## Architecture
+
+The system behaves as one cumulative agent, but it is split into **two agents that never share a sandbox**:
+
+- **Meta-agent:** reads evaluation results and edits the harness code.
+- **Task agent:** the harness being improved. It plays Minecraft.
+
+**Rule:** the meta-agent must never be able to touch the thing that scores it.
+
+```
+harness/          ← meta-agent CAN edit (this is "the agent")
+  prompt.md
+  tools.py        # recipe_tree, raw_cost, dry_run, ...
+  planner.py
+  skills/         # saved macros
+  lessons.md
+  config.yaml     # model choice, retry budget, control flow
+
+frozen/           ← read-only, lives outside the sandbox
+  sim/            # inventory, craft rules
+  grader/         # scoring + failure reasons (code-based)
+  solver/         # optimal plan, used for the efficiency score
+  tasks/          # dev / selection / test splits
+```
+
+## Models
+
+- Use a **non-frontier** model, accessed through something like OpenRouter.
+- The task agent and the meta-agent use the **same model**. The meta-agent's design is the interesting part, not a strong model doing the work.
+- Later, swap only the meta-agent for a frontier model to see whether it improves results.
+
+## How we work together
+
+This is a collaboration, not a hand-the-keys-over build.
+
+- **Plan mode per phase.** Before starting a phase, propose a short approach (which files, which interfaces, what is deliberately deferred) and wait for a go-ahead. Small decisions _within_ an agreed phase don't need a check-in.
+- **Don't silently re-scope.** If a phase needs something not in this file (a new dependency, a schema change, a reordering), raise it and get agreement before going ahead.
+- **Testing bar is decided per phase**, not fixed upfront. One hard requirement: pure functions are fully unit tested.
+- **This doc reflects real decisions** made in a planning session, not aspirations. If something here turns out to be wrong once we're building, fix the doc; don't quietly diverge from it.
+- **Overview and major decisions here only.** This doc is a source of truth for the project idea and overall conventions. Use architecture-decision-records skill for plans and decisions made as we build. When needed update this doc if anything major changes following discussion
+
+## Tech details
+
+- Language: Python. `uv` for packages, `pytest` for tests.
+- Model access: OpenRouter, using a mid-tier non-frontier model (to be chosen when v0 is built). The task agent and the meta-agent use the same model.
+- Recipe data: a vendored snapshot of misode/mcmeta, normalised into our own format (see `journal/0001`). Accuracy to real Minecraft is not the priority.
+  - https://github.com/misode/mcmeta/tree/data-json/data/minecraft/recipe
+- Solver: ILP via `pulp` (see `journal/0003`).
+- Tracing: Langfuse Cloud, from v0.
+- Isolation: Docker containers for the agents, starting in the agent phase. The earlier phases run locally (see `journal/0005`).
+- Decisions: ADRs live in `journal/`.
