@@ -72,6 +72,20 @@ frozen/           ← read-only, lives outside the sandbox
 - The task agent and the meta-agent use the **same model**. The meta-agent's design is the interesting part, not a strong model doing the work.
 - Later, swap only the meta-agent for a frontier model to see whether it improves results.
 
+## Build order
+
+A rough sequence. Each phase gets its own short plan before it starts.
+
+1. **Recipe data:** vendor an mcmeta snapshot, normalise it into our own format, and keep only the recipes reachable from raw materials.
+2. **Sim:** inventory, the five actions, gather costs and tool tiers, fuel, the step cap, and specific failure reasons.
+3. **Solver:** an ILP that computes the optimal plan for a task. Each plan is checked by replaying it in the sim.
+4. **Grader:** metrics plus the text trace report, built from the final inventory and the action log.
+5. **Tasks:** targets plus starting inventories, split into buckets (see `journal/0005`).
+6. **v0 task agent:** a bare ReAct harness on OpenRouter, traced in Langfuse and run in Docker.
+7. **Eval runner:** runs a harness over a set of tasks and produces the reports.
+8. **v0 meta-agent:** reads the reports, edits `harness/`, and its changes go through the accept/reject gate.
+9. **Experiments:** compare the levers, then swap only the meta-agent for a frontier model.
+
 ## How we work together
 
 This is a collaboration, not a hand-the-keys-over build.
