@@ -1,6 +1,6 @@
 # Recipe data
 
-`raw/` is an untouched snapshot of [misode/mcmeta](https://github.com/misode/mcmeta). The pinned version is in `raw/SOURCE`, and `vendor.py` re-creates it. This file explains how to read the raw format. Our normalised format will be documented here once it exists.
+`raw/` is an untouched snapshot of [misode/mcmeta](https://github.com/misode/mcmeta). The pinned version is in `raw/SOURCE`, and `vendor.py` re-creates it. This file explains how to read the raw format, and what `recipes.py` turns it into.
 
 ## Item ids
 
@@ -93,3 +93,36 @@ One output can have **several recipes**. Their files have different names, e.g. 
 ## Recipe types we drop
 
 Stonecutting, blasting, smoking, campfire cooking, smithing, `crafting_transmute`, `crafting_dye`, `crafting_imbue`, `crafting_decorated_pot` and every `crafting_special_*` type. They're either outside our action set or their output depends on item data.
+
+## Normalised format (`recipes.py`)
+
+`normalise_recipe(id, raw, tags)` turns one raw recipe into a `Recipe`. Every kept type ends up in the same shape:
+
+```python
+Recipe(
+    id="beehive",                # raw file name
+    kind="craft",                # "craft" (shaped/shapeless) or "smelt"
+    output="beehive", count=1,   # "minecraft:" prefix stripped everywhere
+    needs_table=True,            # grid side > 2 (shaped) or > 4 ingredients (shapeless)
+    ingredients=(
+        Ingredient(qty=6, any_of=("oak_planks", "birch_planks", ...), tag="planks"),
+        Ingredient(qty=3, any_of=("honeycomb",), tag=None),
+    ),
+)
+```
+
+- **`any_of`** lists the items that can fill those slots. Tags are expanded recursively, and mixing members is allowed.
+- **`tag`** keeps the original tag name, so the agent can be shown "any planks".
+- **Identical slots are merged**, so a 3×3 grid becomes a short list of counted ingredients.
+- **`result.components`** (item data such as a stew's effect) is ignored, so all 17 suspicious stew recipes make plain `suspicious_stew`.
+- Recipes of a dropped type raise `Skip`. `RecipeBook.skipped` records each one with its reason.
+
+`RecipeBook` indexes every kept recipe by output the first time it's used (about 200 ms), so `recipes_for(item)` is a dict lookup. Tags are read from disk by name, only when they're needed.
+
+To inspect anything from the command line:
+
+```
+uv run python -m frozen.data.recipes beehive iron_ingot dark_oak_logs oak_log
+```
+
+A name can be a recipe file, an item (shows every recipe that makes it), or a tag. If it's none of these, it's a raw/gathered item.
