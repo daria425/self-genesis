@@ -174,6 +174,12 @@ class RecipeBook:
     def all(self) -> list[Recipe]:
         return [r for recipes in self._by_output.values() for r in recipes]
 
+    @cached_property
+    def raw_items(self) -> frozenset[str]:
+        """Items used as an ingredient somewhere that no recipe produces, i.e. gatherable."""
+        used = {item for r in self.all() for ing in r.ingredients for item in ing.any_of}
+        return frozenset(used - self._by_output.keys())
+
 
 if __name__ == "__main__":
     # Demo: look up names and print what they are.
