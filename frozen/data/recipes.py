@@ -167,6 +167,24 @@ class RecipeBook:
             index.setdefault(recipe.output, []).append(recipe)
         return index
 
+    @cached_property
+    def _by_id(self) -> dict[str, Recipe]:
+        return {r.id: r for r in self.all()}
+
+    def get(self, recipe_id: str) -> Recipe | None:
+        """The recipe with this id (raw file name), or None."""
+        return self._by_id.get(recipe_id)
+
+    @cached_property
+    def _smelt_by_input(self) -> dict[str, Recipe]:
+        return {
+            item: r for r in self.all() if r.kind == "smelt" for item in r.ingredients[0].any_of
+        }
+
+    def smelting_for(self, item: str) -> Recipe | None:
+        """The smelting recipe that takes `item` as input (each input has at most one)."""
+        return self._smelt_by_input.get(strip(item))
+
     def recipes_for(self, item: str) -> list[Recipe]:
         """Every recipe producing `item` (empty list if it's raw or unknown)."""
         return list(self._by_output.get(strip(item), []))
@@ -211,4 +229,4 @@ if __name__ == "__main__":
             print(f"{name}: a tag (group of items), not a recipe")
             print(f"    = {', '.join(expand_tag(name, book.tags))}\n")
         else:
-            print(f"{name}: no recipe makes it, and it's not a tag (a raw/gathered item, or unknown)\n")
+            print(f"{name}: no recipe makes it and it's not a tag (raw/gathered, or unknown)\n")
