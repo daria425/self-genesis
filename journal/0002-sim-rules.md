@@ -1,6 +1,6 @@
 # ADR-0002: Sim rules
 
-**Date**: 2026-11-19
+**Date**: 2026-11-19 (actions revised 2026-11-24)
 **Status**: accepted
 **Deciders**: Daria, Claude
 
@@ -11,23 +11,32 @@ The sim defines what a valid move is and what a move costs. Its rules decide wha
 ## Decision
 
 - **Actions:**
-  - `get_recipe(item)` returns every recipe for the item.
-  - `craft(item, n)`, `smelt(item, n)` and `gather(resource)` change the inventory.
+  - `get_recipe(item)` returns every recipe that makes the item, with recipe ids.
+  - `craft(recipe_id)` runs that recipe once. The agent has to name the recipe. When an ingredient accepts several items (e.g. any planks), the sim takes them in list order.
+  - `smelt(item)` smelts 1 item. Each item has exactly one smelting recipe, so no recipe id is needed.
+  - `gather(resource)` gives 1 of the resource.
   - `inventory()` shows the current inventory.
-- **Steps:** every call counts as 1 step, including `get_recipe`, `inventory` and `craft(item, n)` for any n. This rewards batching and looking things up efficiently, without making exploration impossible.
+- **No quantity argument:** every action does one unit of work. Making 8 sticks takes 2 crafts.
+- **Steps:** every call counts as 1 step, including `get_recipe` and `inventory`. This rewards looking things up efficiently, without making exploration impossible.
 - **Failure is deterministic:** an action fails only on a real cause (missing ingredients, no crafting table, wrong tool tier, no fuel). A failed action still counts as a step and is logged with a specific reason.
-- **Smelting** needs fuel only, no furnace. Fuel values are integers (e.g. coal = 8, plank = 1).
+- **Smelting** needs fuel only, no furnace. Fuel values are integers (coal and charcoal = 8, any plank = 1). Burning a fuel item gives that many smelts of credit, which carries over between calls. Coal and charcoal are burned before planks.
 - **Tools:** having one in the inventory counts as holding it. There's no durability and no equip action.
 - **Step cap:** a high maximum step count per episode, set in `frozen/`. The meta-agent can't change it.
 - **No resource budget:** gathering is unlimited.
 
 ## Alternatives Considered
 
-### Alternative 1: `craft(item, n)` counts as n steps
+### Alternative 1: `craft(item, n)` with a quantity
 
-- **Pros**: straightforward accounting.
-- **Cons**: the score would just count items.
-- **Why not**: batching wouldn't be rewarded.
+- **Pros**: fewer calls, and batching can be rewarded.
+- **Cons**: adds questions (is n batches or items? 1 step or n?).
+- **Why not**: one unit of work per call is simpler (ADR-0006).
+
+### Alternative 1b: `craft(item)`, with the sim picking the recipe
+
+- **Pros**: the agent only thinks in items.
+- **Cons**: hides the choice between alternative recipes.
+- **Why not**: we'd rather test whether the agent picks the right recipe. If mid-tier models struggle with recipe ids, we revert to this.
 
 ### Alternative 2: Free info actions
 

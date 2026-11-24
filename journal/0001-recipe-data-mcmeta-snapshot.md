@@ -11,7 +11,7 @@ The sim, solver and grader all need one shared recipe dataset. The sources struc
 ## Decision
 
 - **Source:** a trimmed snapshot of misode/mcmeta, vendored into `frozen/data/` and normalised into our own format.
-- **Scope:** every `crafting_shaped`, `crafting_shapeless` and `smelting` recipe that can be reached from vanilla raw materials. All alternative recipes are kept.
+- **Scope:** every `crafting_shaped`, `crafting_shapeless` and `smelting` recipe. All alternative recipes are kept. (Originally "reachable from raw materials"; ADR-0006 drops that filter.)
 - **Shape:** reduced to ingredient counts. 3×3 recipes require a `crafting_table` in the inventory.
 - **Wood:** several log types. Tags like `#minecraft:planks` accept any member.
 - **Furnace:** its recipe stays in the data, but smelting doesn't require one.

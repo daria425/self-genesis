@@ -14,7 +14,7 @@ The inputs are fixed: Minecraft source data, the goal and the evals. Everything 
 ## The simulation
 
 - **State:** inventory, plus the tools held (pickaxe tier matters).
-- **Actions:** `get_recipe(item)`, `craft(item, n)`, `smelt(item)`, `gather(resource)`, `inventory()`.
+- **Actions:** `get_recipe(item)`, `craft(recipe_id)`, `smelt(item)`, `gather(resource)`, `inventory()`. Each call does one unit of work and costs 1 step (see `journal/0002`).
 - **Raw materials:** non-craftable items are obtained through `gather`, which has a cost and a tool requirement (e.g. iron needs a stone pickaxe, diamonds need an iron pickaxe).
 - **Quirks to keep:** one log makes four planks, recipes accept any plank type, and smelting needs fuel. These are where agents trip up, which is what makes the eval interesting.
 
@@ -76,7 +76,7 @@ frozen/           ← read-only, lives outside the sandbox
 
 A rough sequence. Each phase gets its own short plan before it starts.
 
-1. **Recipe data:** vendor an mcmeta snapshot, normalise it into our own format, and keep only the recipes reachable from raw materials.
+1. **Recipe data:** vendor an mcmeta snapshot and normalise it into our own format. Done; no reachability filter (see `journal/0006`).
 2. **Sim:** inventory, the five actions, gather costs and tool tiers, fuel, the step cap, and specific failure reasons.
 3. **Solver:** an ILP that computes the optimal plan for a task. Each plan is checked by replaying it in the sim.
 4. **Grader:** metrics plus the text trace report, built from the final inventory and the action log.
