@@ -61,7 +61,7 @@ def test_pickaxe_is_not_used_to_mine_its_own_ore(book):
 def test_first_fuel_cannot_come_out_of_the_furnace(book):
     # regression guard: coal can't fuel the smelt that produces it, so a plank is burned
     # first: gather coal_ore + a log, craft planks, smelt = 2 raw, 4 steps
-    plan = solve("coal", {}, book)
+    plan = solve("coal", {"wooden_pickaxe": 1}, book)
     assert (plan.raw_cost, plan.steps) == (2, 4)
 
 
