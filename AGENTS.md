@@ -103,7 +103,8 @@ This is a collaboration, not a hand-the-keys-over build.
 - Model access: OpenRouter, using a mid-tier non-frontier model (to be chosen when v0 is built). The task agent and the meta-agent use the same model.
 - Recipe data: a vendored snapshot of misode/mcmeta, normalised into our own format (see `journal/0001`). Accuracy to real Minecraft is not the priority.
   - https://github.com/misode/mcmeta/tree/data-json/data/minecraft/recipe
-- Solver: ILP via `pulp` (see `journal/0003`).
+- Solver: ILP via `pulp`, solved with HiGHS (`highspy`) (see `journal/0003`).
 - Tracing: Langfuse Cloud, from v0.
 - Isolation: Docker containers for the agents, starting in the agent phase. The earlier phases run locally (see `journal/0005`).
 - Decisions: ADRs live in `journal/`.
+- Logging: logging or structlog (later maybe) only, no raw debug prints

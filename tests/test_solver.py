@@ -1,0 +1,78 @@
+import pytest
+
+from frozen.data.recipes import RecipeBook
+from frozen.sim.sim import State, apply
+from frozen.solver.solver import Unsolvable, max_tier_needed, solve
+
+
+@pytest.fixture(scope="module")
+def book():
+    b = RecipeBook()
+    b.all()
+    return b
+
+
+def replay(plan, start, book):
+    state = State.start(start)
+    for action in plan.actions:
+        state, result = apply(state, action, book)
+        assert result.ok, result.message
+    return state
+
+
+def test_wooden_pickaxe_from_nothing_matches_hand_count(book):
+    # 9 planks needed (table 4, pickaxe 3, sticks 2) -> 3 logs; 3 gathers + 3 plank
+    # crafts + stick + table + pickaxe = 9 steps
+    plan = solve("wooden_pickaxe", {}, book)
+    assert (plan.raw_cost, plan.steps) == (3, 9)
+
+
+@pytest.mark.parametrize("target", ["wooden_pickaxe", "iron_pickaxe", "torch"])
+def test_plans_replay_in_the_sim_and_reach_the_target(book, target):
+    plan = solve(target, {}, book)
+    assert replay(plan, {}, book).inv.get(target, 0) >= 1
+    assert plan.steps == len(plan.actions)
+    assert plan.raw_cost == sum(1 for a in plan.actions if a[0] == "gather")
+
+
+def test_cheaper_alternative_recipe_is_chosen_from_start_inventory(book):
+    start = {"iron_block": 1, "crafting_table": 1, "stick": 2}
+    plan = solve("iron_pickaxe", start, book)
+    assert plan.actions == (("craft", "iron_ingot_from_iron_block"), ("craft", "iron_pickaxe"))
+    assert plan.raw_cost == 0
+
+
+def test_target_already_held_needs_no_actions(book):
+    assert solve("stick", {"stick": 1}, book).actions == ()
+
+
+def test_item_nothing_can_make_is_unsolvable(book):
+    with pytest.raises(Unsolvable):
+        solve("netherite_pickaxe", {}, book)  # smithing only, which we dropped
+
+
+def test_pickaxe_is_not_used_to_mine_its_own_ore(book):
+    # regression: the ILP once counted the iron pickaxe being built as the tool for its iron
+    actions = solve("iron_pickaxe", {}, book).actions
+    first_iron = next(i for i, a in enumerate(actions) if a[0] == "gather" and "iron_ore" in a[1])
+    assert ("craft", "stone_pickaxe") in actions[:first_iron]
+
+
+def test_first_fuel_cannot_come_out_of_the_furnace(book):
+    # regression guard: coal can't fuel the smelt that produces it, so a plank is burned
+    # first: gather coal_ore + a log, craft planks, smelt = 2 raw, 4 steps
+    plan = solve("coal", {}, book)
+    assert (plan.raw_cost, plan.steps) == (2, 4)
+
+
+def test_starting_fuel_counts_as_bootstrap(book):
+    plan = solve("iron_ingot", {"iron_ore": 1, "coal": 1}, book)
+    assert plan.actions == (("smelt", "iron_ore"),)
+
+
+@pytest.mark.parametrize(
+    "item, tier",
+    [("wooden_pickaxe", 0), ("stone_pickaxe", 1), ("iron_pickaxe", 2), ("diamond_pickaxe", 3)],
+)
+def test_max_tier_needed_follows_ingredients(book, item, tier):
+    assert max_tier_needed(item, book) == tier

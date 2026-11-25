@@ -1,6 +1,6 @@
 # ADR-0003: ILP solver with pulp
 
-**Date**: 2026-11-19
+**Date**: 2026-11-19 (solver backend revised 2026-11-24)
 **Status**: accepted
 **Deciders**: Daria, Claude
 
@@ -10,7 +10,7 @@ The grader needs the optimal plan for each task to score efficiency and waste. I
 
 ## Decision
 
-- **Method:** an integer linear program built with `pulp` (a new dependency). It uses the CBC solver that comes bundled, so nothing else needs installing.
+- **Method:** an integer linear program built with `pulp` 4, solved by HiGHS through `highspy`. Both are installed as normal wheels. pulp 4 no longer bundles CBC, so the solver is a separate dependency.
 - **Variables:** how many times each recipe, smelt and gather is executed.
 - **Constraints:** the inventory balance must reach the target from the starting inventory. Tool and crafting-table requirements must hold. Fuel must cover every smelt.
 - **Objective:** lexicographic. First minimise raw cost (total raw items gathered), then minimise action steps.
@@ -29,6 +29,12 @@ The grader needs the optimal plan for each task to score efficiency and waste. I
 - **Pros**: more powerful.
 - **Cons**: heavier than we need.
 - **Why not**: pulp is enough for this size of problem.
+
+### Alternative 3: Pin `pulp<4` to keep the bundled CBC
+
+- **Pros**: no separate solver dependency.
+- **Cons**: stuck on an old major version.
+- **Why not**: HiGHS is actively maintained, and an extra wheel costs little.
 
 ## Consequences
 
