@@ -1,0 +1,17 @@
+{
+  "name": "turn",
+  "strict": true,
+  "schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": ["thought", "action", "arg"],
+    "properties": {
+      "thought": { "type": "string" },
+      "action": {
+        "type": "string",
+        "enum": ["gather", "craft", "smelt", "get_recipe", "inventory", "done"]
+      },
+      "arg": { "type": "string" }
+    }
+  }
+}
