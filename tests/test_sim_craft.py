@@ -21,9 +21,21 @@ def test_get_recipe_lists_every_route_with_ids_and_costs_a_step(book):
     assert line in r.message
 
 
-def test_get_recipe_on_raw_item_says_gather(book):
-    r = Sim(book).get_recipe("oak_log")
-    assert r.ok and r.data == [] and "gather it" in r.message
+@pytest.mark.parametrize(
+    "item, tool",
+    [("oak_log", "no tool needed"), ("nether_gold_ore", "needs wooden_pickaxe or better"),
+     ("gold_ore", "needs iron_pickaxe or better")],
+)
+def test_get_recipe_on_raw_item_says_gather_and_which_tool(book, item, tool):
+    # without the tool, ores that smelt to the same thing look identical
+    r = Sim(book).get_recipe(item)
+    assert r.ok and r.data == []
+    assert r.message == f"{item}: no recipe; it is a raw resource, gather it ({tool})"
+
+
+def test_get_recipe_lists_the_items_a_tag_accepts(book):
+    r = Sim(book).get_recipe("iron_pickaxe")
+    assert "3 x any iron_tool_materials (iron_ingot)" in r.message
 
 
 def test_get_recipe_on_unknown_item_fails(book):
@@ -69,7 +81,7 @@ def test_named_recipe_is_the_one_used(book):
 def test_missing_ingredients_are_counted_and_inventory_is_untouched(book):
     sim = Sim(book, {"oak_planks": 1})
     r = sim.craft("stick")
-    assert r.message == "craft stick failed: missing 1 x any planks"
+    assert r.message.startswith("craft stick failed: missing 1 x any planks (oak_planks|")
     assert sim.inventory().data == {"oak_planks": 1}
 
 

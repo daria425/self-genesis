@@ -11,7 +11,7 @@ The sim defines what a valid move is and what a move costs. Its rules decide wha
 ## Decision
 
 - **Actions:**
-  - `get_recipe(item)` returns every recipe that makes the item, with recipe ids.
+  - `get_recipe(item)` returns every recipe that makes the item, with recipe ids. Tag ingredients list the items they accept. For a raw item, it says which pickaxe gathering needs (or that no tool is needed), so the world's rules can be looked up instead of only found by failing.
   - `craft(recipe_id)` runs that recipe once. The agent has to name the recipe. When an ingredient accepts several items (e.g. any planks), the sim takes them in list order.
   - `smelt(item)` smelts 1 item. Each item has exactly one smelting recipe, so no recipe id is needed.
   - `gather(resource)` gives 1 of the resource.

@@ -62,9 +62,12 @@ class _Work:
 # --- descriptions (shared by messages and, later, the grader's trace) ------------
 
 def describe_ingredient(ing: Ingredient) -> str:
-    """'any planks', 'stick', or 'one of white_wool|red_wool'."""
+    """'any iron_tool_materials (iron_ingot)', 'stick', or 'one of white_wool|red_wool'.
+
+    Tags list their items, so the name alone never hides what is accepted.
+    """
     if ing.tag:
-        return f"any {ing.tag}"
+        return f"any {ing.tag} ({'|'.join(ing.any_of)})"
     if len(ing.any_of) == 1:
         return ing.any_of[0]
     return "one of " + "|".join(ing.any_of)
@@ -72,7 +75,8 @@ def describe_ingredient(ing: Ingredient) -> str:
 
 def describe_recipe(r: Recipe) -> str:
     """One line, e.g. 'stick: 2 x any planks -> 4 stick [craft, no table]'."""
-    parts = ", ".join(f"{i.qty} x {describe_ingredient(i)}" for i in r.ingredients)
+    parts = ", ".join(
+        f"{i.qty} x {describe_ingredient(i)}" for i in r.ingredients)
     if r.kind == "smelt":
         where = "smelt"
     else:
@@ -115,7 +119,8 @@ def fuel_items(book: RecipeBook) -> list[tuple[str, int]]:
     """Every fuel item with its smelts-per-item, in burn-priority order (tags expanded)."""
     items: list[tuple[str, int]] = []
     for key, value in FUEL.items():
-        names = expand_tag(key[1:], book.tags) if key.startswith("#") else (key,)
+        names = expand_tag(key[1:], book.tags) if key.startswith(
+            "#") else (key,)
         items.extend((name, value) for name in names)
     return items
 
@@ -158,7 +163,9 @@ def _get_recipe(_w: _Work, book: RecipeBook, item: str) -> Outcome:
         lines = "\n".join("  " + describe_recipe(r) for r in recipes)
         return True, f"{item}: {len(recipes)} recipe(s)\n{lines}", recipes
     if item in book.raw_items:
-        return True, f"{item}: no recipe; it is a raw resource, gather it", []
+        needed = TOOL_RULES.get(item)
+        tool = f"needs {needed} or better" if needed else "no tool needed"
+        return True, f"{item}: no recipe; it is a raw resource, gather it ({tool})", []
     return False, f"get_recipe {item} failed: unknown item", None
 
 
@@ -288,7 +295,8 @@ class Sim:
 
     def do(self, *action: str) -> ActionResult:
         """Run any action by name, e.g. sim.do("craft", "stick")."""
-        self.state, result = apply(self.state, action, self.book, self.step_cap)
+        self.state, result = apply(
+            self.state, action, self.book, self.step_cap)
         self.log.append(result)
         return result
 
@@ -311,3 +319,10 @@ class Sim:
     def smelt(self, item: str) -> ActionResult:
         """Smelt 1 `item`, burning fuel only when the fuel credit is used up."""
         return self.do("smelt", item)
+
+
+# if __name__ == "__main__":
+#     from frozen.data.recipes import RecipeBook
+#     book = RecipeBook()
+#     sim = Sim(book, {"minecraft:planks": 1})
+#     print(sim.get_recipe("gold_nugget"))
