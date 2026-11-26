@@ -8,3 +8,4 @@
 | [0004](0004-tasks-and-grading.md) | Tasks and grading | accepted | 2026-11-19 |
 | [0005](0005-splits-and-sandbox-enforcement.md) | Task splits and structural sandbox enforcement | proposed | 2026-11-19 |
 | [0006](0006-keep-the-world-simple.md) | Keep the world simple | accepted | 2026-11-20 |
+| [0007](0007-structured-action-data.md) | Structured action data alongside readable messages | proposed | 2026-11-26 |

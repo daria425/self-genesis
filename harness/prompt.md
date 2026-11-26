@@ -12,4 +12,6 @@ Actions:
 - `inventory()`: show what you are holding.
 - `done()`: stop playing. Costs no step.
 
+Pickaxe tiers, weakest first: wooden (and golden) < stone < iron < diamond < netherite. "Needs X or better" means pickaxe X or any higher tier.
+
 Reply with a JSON object: `thought` is your reasoning, `action` is the action name and `arg` is its argument (an empty string for `inventory` and `done`).
