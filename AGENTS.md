@@ -45,13 +45,15 @@ After each round, the agent receives the evaluation data and decides which parts
 
 The system behaves as one cumulative agent, but it is split into **two agents that never share a sandbox**:
 
-- **Meta-agent:** reads evaluation results and edits the harness code.
-- **Task agent:** the harness being improved. It plays Minecraft.
+- **Meta Agent:** reads evaluation results and edits the harness code. It is the improver; "improver" and "Meta Agent" mean the same thing.
+- **Task Runner:** the harness being improved. It crafts in the sim.
 
-**Rule:** the meta-agent must never be able to touch the thing that scores it.
+Use these two names everywhere (code, docs, ADRs), not "task agent" or "meta-agent".
+
+**Rule:** the Meta Agent must never be able to touch the thing that scores it.
 
 ```
-harness/          ← meta-agent CAN edit (this is "the agent")
+harness/          ← Meta Agent CAN edit (this is "the agent")
   prompt.md
   tools.py        # recipe_tree, raw_cost, dry_run, ...
   planner.py
@@ -69,8 +71,8 @@ frozen/           ← read-only, lives outside the sandbox
 ## Models
 
 - Use a **non-frontier** model, accessed through something like OpenRouter.
-- The task agent and the meta-agent use the **same model**. The meta-agent's design is the interesting part, not a strong model doing the work.
-- Later, swap only the meta-agent for a frontier model to see whether it improves results.
+- The Task Runner and the Meta Agent use the **same model**. The Meta Agent's design is the interesting part, not a strong model doing the work.
+- Later, swap only the Meta Agent for a frontier model to see whether it improves results.
 
 ## Build order
 
@@ -79,12 +81,12 @@ A rough sequence. Each phase gets its own short plan before it starts.
 1. **Recipe data:** vendor an mcmeta snapshot and normalise it into our own format. Done; no reachability filter (see `journal/0006`).
 2. **Sim:** inventory, the five actions, gather costs and tool tiers, fuel, the step cap, and specific failure reasons.
 3. **Solver:** an ILP that computes the optimal plan for a task. Each plan is checked by replaying it in the sim.
-4. **Grader:** metrics plus the text trace report, built from the final inventory and the action log.
+4. **Grader:** metrics built from the final inventory and the action log, exported as JSON. No text rendering for now; it gets added only if the Meta Agent struggles with the JSON.
 5. **Tasks:** targets plus starting inventories, split into buckets (see `journal/0005`).
-6. **v0 task agent:** a bare ReAct harness on OpenRouter, traced in Langfuse and run in Docker.
+6. **v0 Task Runner:** a bare ReAct harness on OpenRouter, traced in Langfuse and run in Docker.
 7. **Eval runner:** runs a harness over a set of tasks and produces the reports.
-8. **v0 meta-agent:** reads the reports, edits `harness/`, and its changes go through the accept/reject gate.
-9. **Experiments:** compare the levers, then swap only the meta-agent for a frontier model.
+8. **v0 Meta Agent:** reads the reports, edits `harness/`, and its changes go through the accept/reject gate.
+9. **Experiments:** compare the levers, then swap only the Meta Agent for a frontier model.
 
 ## How we work together
 
@@ -100,7 +102,7 @@ This is a collaboration, not a hand-the-keys-over build.
 ## Tech details
 
 - Language: Python. `uv` for packages, `pytest` for tests.
-- Model access: OpenRouter, using a mid-tier non-frontier model (to be chosen when v0 is built). The task agent and the meta-agent use the same model.
+- Model access: OpenRouter, using a mid-tier non-frontier model (to be chosen when v0 is built). The Task Runner and the Meta Agent use the same model.
 - Recipe data: a vendored snapshot of misode/mcmeta, normalised into our own format (see `journal/0001`). Accuracy to real Minecraft is not the priority.
   - https://github.com/misode/mcmeta/tree/data-json/data/minecraft/recipe
 - Solver: ILP via `pulp`, solved with HiGHS (`highspy`) (see `journal/0003`).

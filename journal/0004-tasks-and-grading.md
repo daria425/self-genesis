@@ -17,7 +17,8 @@ The meta-agent improves the harness based on evaluation results. A bare score te
   - Steps compared with the solver's optimum.
   - Waste: raw items gathered beyond the optimum.
   - The number of invalid actions.
-- **Text report:** the full action trace (each action, its result and its specific failure reason) plus a short written summary. The meta-agent reads this alongside the numbers.
+- ~~**Text report:** the full action trace (each action, its result and its specific failure reason) plus a short written summary. The meta-agent reads this alongside the numbers.~~
+- **Revised 2026-11-26:** no text report. The grader exports the metrics and the full action log (each action, its result and its specific failure reason) as JSON via `to_dict`, and the Meta Agent reads that. Text rendering gets added only if the Meta Agent struggles with the JSON.
 
 ## Alternatives Considered
 
@@ -42,7 +43,7 @@ The meta-agent improves the harness based on evaluation results. A bare score te
 
 ### Negative
 
-- Reports are longer, which costs context for the meta-agent.
+- The full log is long, which costs context for the Meta Agent.
 
 ### Risks
 
