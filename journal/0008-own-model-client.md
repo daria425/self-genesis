@@ -1,7 +1,7 @@
 # ADR-0008: Our own model client for OpenRouter
 
 **Date**: 2026-11-29
-**Status**: accepted (client implemented 2026-11-29; response format still open)
+**Status**: accepted
 **Deciders**: Daria, Claude
 
 ## Context
@@ -85,9 +85,9 @@ The client returns a `Completion` with `error_kind` set rather than raising, so 
 - Moving `status` classification out of `harness/` (the Meta Agent can currently relabel failures). This belongs to the eval runner.
 - Streaming, cost budgets. The client passes `tools`/`tool_choice`/`reasoning` through and returns `tool_calls`/`reasoning`, but the agent doesn't use them yet.
 
-## Open question (decide before the next live run)
+## Open question (resolved by ADR-0009: native tool calling)
 
-With the client in place, the current config fails preflight. Options:
+With the client in place, the v0 config (`json_schema`) failed preflight. Options:
 
 1. Keep qwen, switch to `json_object`, describe the turn format in `prompt.md`
 2. Choose a cheap model whose provider lists `structured_outputs`

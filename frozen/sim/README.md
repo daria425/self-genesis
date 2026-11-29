@@ -17,15 +17,17 @@ scripts/try_model.py (dev) / eval runner (later)
       sim = Sim(book, start)                      # State + empty sim.log
       harness.agent.run(task, act=sim.do, client, harness)
         loop:
-          client(messages, **params) -> Completion  # model replies {"thought", "action", "arg"}
+          client(messages, **params) -> Completion  # params: model, temperature, tools, reasoning
                                                   # error_kind timeout/infra -> Run("timeout"/"infra_error")
-          parse(reply) -> ("craft", "stick")      # unreadable -> Run("unparseable")
+          parse(completion.tool_calls) -> ("craft", "stick")  # first call only (ADR-0009)
+                                                  # no usable call -> Run("unparseable")
           act(*action)  == sim.do("craft", "stick")
             apply(state, action, book, step_cap)
               HANDLERS[name](work, book, *args) -> (ok, message, data)
             -> ActionResult(step, action, args, ok, message, data)
             sim.log.append(result)
-          model is sent result.message only      # data never reaches the model (v0)
+          history += assistant(first tool call only), tool(tool_call_id, result.message)
+                                                  # data never reaches the model (v0)
         -> Run(status, turns, error)              # done | step_cap | unparseable | timeout | infra_error
       g      = frozen.grader.grade(target, sim.log, sim.state.inv, plan, run.status, run.error)
       report = frozen.grader.to_dict(g, sim.log)  # JSON the Meta Agent reads; span output
