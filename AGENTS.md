@@ -76,17 +76,18 @@ frozen/           ← read-only, lives outside the sandbox
 
 ## Build order
 
-A rough sequence. Each phase gets its own short plan before it starts.
+A rough sequence. Each phase gets its own short plan before it starts. After the solver we built a thin vertical slice (Task Runner → grade → Langfuse scores) before tasks, so each piece was tied to a real run.
 
 1. **Recipe data:** vendor an mcmeta snapshot and normalise it into our own format. Done; no reachability filter (see `journal/0006`).
-2. **Sim:** inventory, the five actions, gather costs and tool tiers, fuel, the step cap, and specific failure reasons.
-3. **Solver:** an ILP that computes the optimal plan for a task. Each plan is checked by replaying it in the sim.
-4. **Grader:** metrics built from the final inventory and the action log, exported as JSON. No text rendering for now; it gets added only if the Meta Agent struggles with the JSON.
-5. **Tasks:** targets plus starting inventories, split into buckets (see `journal/0005`).
-6. **v0 Task Runner:** a bare ReAct harness on OpenRouter, traced in Langfuse and run in Docker.
-7. **Eval runner:** runs a harness over a set of tasks and produces the reports.
-8. **v0 Meta Agent:** reads the reports, edits `harness/`, and its changes go through the accept/reject gate.
-9. **Experiments:** compare the levers, then swap only the Meta Agent for a frontier model.
+2. **Sim:** inventory, the five actions, gather costs and tool tiers, fuel, the step cap, and specific failure reasons. Done; structured action data in `journal/0007`.
+3. **Solver:** an ILP that computes the optimal plan for a task. Each plan is checked by replaying it in the sim. Done.
+4. **v0 Task Runner:** a bare ReAct harness on OpenRouter over native tool calls (`journal/0009`), traced in Langfuse. Done, except running it in Docker (comes with the agent isolation work).
+5. **Grader:** metrics built from the final inventory and the action log, exported as JSON. No text rendering for now; it gets added only if the Meta Agent struggles with the JSON. Done.
+6. **Episode runner and model client:** `run_episode` solves, plays, grades and pushes scores to the trace; our own OpenRouter client (`journal/0008`). Done.
+7. **Tasks:** targets plus starting inventories, split into buckets (see `journal/0005`).
+8. **Eval runner:** runs a harness over a set of tasks and produces the reports.
+9. **v0 Meta Agent:** reads the reports, edits `harness/`, and its changes go through the accept/reject gate.
+10. **Experiments:** compare the levers, then swap only the Meta Agent for a frontier model.
 
 ## How we work together
 
