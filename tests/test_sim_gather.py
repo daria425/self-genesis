@@ -13,7 +13,7 @@ def test_gather_raw_item_bare_handed_adds_one_and_costs_a_step(book):
     sim = Sim(book)
     r = sim.gather("oak_log")
     assert r.ok and r.step == 1
-    assert sim.inventory().data == {"oak_log": 1}
+    assert sim.inventory().data["inv"] == {"oak_log": 1}
 
 
 def test_gather_accepts_minecraft_prefix(book):
@@ -26,7 +26,7 @@ def test_gather_crafted_item_fails_without_changing_inventory(book):
     r = sim.gather("oak_planks")
     assert not r.ok and "not a raw resource" in r.message
     assert sim.steps == 1  # failed actions still cost a step
-    assert sim.inventory().data == {}
+    assert sim.inventory().data["inv"] == {}
 
 
 def test_raw_iron_is_not_gatherable_because_a_recipe_makes_it(book):
@@ -64,10 +64,10 @@ def test_tool_failure_names_the_tool_needed(book):
 
 def test_inventory_is_a_step_and_returns_a_detached_snapshot(book):
     sim = Sim(book, {"stick": 2})
-    snap = sim.inventory().data
+    snap = sim.inventory().data["inv"]
     snap["stick"] = 99
     assert sim.steps == 1
-    assert sim.inventory().data == {"stick": 2}
+    assert sim.inventory().data["inv"] == {"stick": 2}
 
 
 def test_start_inventory_is_copied_not_shared(book):
@@ -85,7 +85,7 @@ def test_step_cap_refuses_further_actions_without_running_them(book):
     assert not r.ok and r.step == 0 and "step cap" in r.message
     assert sim.steps == 2
     sim.step_cap = 10  # peek without the cap getting in the way
-    assert sim.inventory().data == {"oak_log": 2}
+    assert sim.inventory().data["inv"] == {"oak_log": 2}
 
 
 def test_log_records_every_call_in_order_including_failures(book):

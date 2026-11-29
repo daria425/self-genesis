@@ -17,7 +17,7 @@ from frozen.data.recipes import Ingredient, Recipe, RecipeBook, expand_tag, stri
 from frozen.sim.rules import CRAFTING_TABLE, FUEL, PICKAXE_TIER, STEP_CAP, TOOL_RULES
 
 Action = tuple  # ("craft", "stick"), ("inventory",), ...
-Outcome = tuple[bool, str, Any]  # (ok, message, data) returned by each handler
+Outcome = tuple[bool, str, dict[str, Any]]  # (ok, message, data) returned by each handler
 
 
 def _freeze(inv: Mapping[str, int]) -> Mapping[str, int]:
@@ -48,7 +48,7 @@ class ActionResult:
     args: tuple
     ok: bool
     message: str  # readable, e.g. "gather iron_ore failed: needs stone_pickaxe or better"
-    data: Any = None  # action-specific payload, e.g. an inventory snapshot
+    data: dict[str, Any] = field(default_factory=dict)  # plain-JSON payload (journal/0007)
 
 
 @dataclass
@@ -84,6 +84,27 @@ def describe_recipe(r: Recipe) -> str:
     return f"{r.id}: {parts} -> {r.count} {r.output} [{where}]"
 
 
+# --- structured data (journal/0007) ----------------------------------------------
+# `data` holds every fact in `message`, in plain JSON types. Successes that change the
+# inventory carry {"used", "made"}; every failure carries {"reasons": [...]} plus details.
+
+def ingredient_data(ing: Ingredient, qty: int | None = None) -> dict[str, Any]:
+    """{"qty", "any_of", "tag"}; `qty` overrides the recipe amount (e.g. how many are missing)."""
+    return {"qty": ing.qty if qty is None else qty, "any_of": list(ing.any_of), "tag": ing.tag}
+
+
+def recipe_data(r: Recipe) -> dict[str, Any]:
+    """A Recipe as a plain dict."""
+    return {
+        "id": r.id, "kind": r.kind, "output": r.output, "count": r.count,
+        "needs_table": r.needs_table, "ingredients": [ingredient_data(i) for i in r.ingredients],
+    }
+
+
+def _failed(message: str, *reasons: str, **details: Any) -> Outcome:
+    return False, message, {"reasons": list(reasons), **details}
+
+
 # --- helpers ---------------------------------------------------------------------
 
 def _best_pickaxe_tier(inv: Mapping[str, int]) -> int:
@@ -91,15 +112,17 @@ def _best_pickaxe_tier(inv: Mapping[str, int]) -> int:
     return max(held, default=0)
 
 
-def _allocate(inv: Mapping[str, int], recipe: Recipe) -> tuple[Counter[str], list[str]]:
+def _allocate(
+    inv: Mapping[str, int], recipe: Recipe
+) -> tuple[Counter[str], list[tuple[int, Ingredient]]]:
     """Pick items for each ingredient in `any_of` order.
 
-    Returns (items to consume, shortages). Ingredients are filled one after another
-    from a working copy, so two ingredients never claim the same item.
+    Returns (items to consume, shortages as (how many missing, ingredient)). Ingredients
+    are filled one after another from a working copy, so two never claim the same item.
     """
     available = Counter(inv)
     used: Counter[str] = Counter()
-    short: list[str] = []
+    short: list[tuple[int, Ingredient]] = []
     for ing in recipe.ingredients:
         need = ing.qty
         for item in ing.any_of:
@@ -111,7 +134,7 @@ def _allocate(inv: Mapping[str, int], recipe: Recipe) -> tuple[Counter[str], lis
             if not need:
                 break
         if need:
-            short.append(f"{need} x {describe_ingredient(ing)}")
+            short.append((need, ing))
     return used, short
 
 
@@ -139,7 +162,8 @@ def _pick_fuel(inv: Mapping[str, int], book: RecipeBook, reserved: str) -> tuple
 def _inventory(w: _Work, _book: RecipeBook) -> Outcome:
     snapshot = dict(sorted((k, v) for k, v in w.inv.items() if v > 0))
     fuel = f"; fuel credit: {w.fuel_credit} smelt(s)" if w.fuel_credit else ""
-    return True, f"inventory: {snapshot or 'empty'}{fuel}", snapshot
+    return True, f"inventory: {snapshot or 'empty'}{fuel}", {
+        "inv": snapshot, "fuel_credit": w.fuel_credit}
 
 
 def _gather(w: _Work, book: RecipeBook, resource: str) -> Outcome:
@@ -147,13 +171,13 @@ def _gather(w: _Work, book: RecipeBook, resource: str) -> Outcome:
     fail = f"gather {item} failed: "
     if item not in book.raw_items:
         if book.recipes_for(item):
-            return False, fail + "it is not a raw resource; craft or smelt it instead", None
-        return False, fail + "unknown resource", None
+            return _failed(fail + "it is not a raw resource; craft or smelt it instead", "not_raw")
+        return _failed(fail + "unknown resource", "unknown_item")
     needed = TOOL_RULES.get(item)
     if needed and _best_pickaxe_tier(w.inv) < PICKAXE_TIER[needed]:
-        return False, fail + f"needs {needed} or better", None
+        return _failed(fail + f"needs {needed} or better", "needs_tool", min_pickaxe=needed)
     w.inv[item] += 1
-    return True, f"gathered 1 {item}", None
+    return True, f"gathered 1 {item}", {"used": {}, "made": {item: 1}}
 
 
 def _get_recipe(_w: _Work, book: RecipeBook, item: str) -> Outcome:
@@ -161,31 +185,39 @@ def _get_recipe(_w: _Work, book: RecipeBook, item: str) -> Outcome:
     recipes = book.recipes_for(item)
     if recipes:
         lines = "\n".join("  " + describe_recipe(r) for r in recipes)
-        return True, f"{item}: {len(recipes)} recipe(s)\n{lines}", recipes
+        data = {"item": item, "raw": False, "recipes": [recipe_data(r) for r in recipes]}
+        return True, f"{item}: {len(recipes)} recipe(s)\n{lines}", data
     if item in book.raw_items:
         needed = TOOL_RULES.get(item)
         tool = f"needs {needed} or better" if needed else "no tool needed"
-        return True, f"{item}: no recipe; it is a raw resource, gather it ({tool})", []
-    return False, f"get_recipe {item} failed: unknown item", None
+        data = {"item": item, "raw": True, "min_pickaxe": needed}
+        return True, f"{item}: no recipe; it is a raw resource, gather it ({tool})", data
+    return _failed(f"get_recipe {item} failed: unknown item", "unknown_item")
 
 
 def _craft(w: _Work, book: RecipeBook, recipe_id: str) -> Outcome:
     fail = f"craft {recipe_id} failed: "
     recipe = book.get(recipe_id)
     if recipe is None:
-        return False, fail + "unknown recipe id; use get_recipe(item) to list ids", None
+        return _failed(fail + "unknown recipe id; use get_recipe(item) to list ids",
+                       "unknown_recipe")
     if recipe.kind == "smelt":
         source = recipe.ingredients[0].any_of[0]
-        return False, fail + f"it is a smelting recipe; use smelt({source})", None
+        return _failed(fail + f"it is a smelting recipe; use smelt({source})",
+                       "is_smelt", source=source)
 
     used, short = _allocate(w.inv, recipe)
-    problems = []
+    problems, reasons = [], []
     if recipe.needs_table and w.inv[CRAFTING_TABLE] < 1:
         problems.append(f"needs a {CRAFTING_TABLE}")
+        reasons.append("needs_table")
     if short:
-        problems.append("missing " + ", ".join(short))
+        problems.append("missing " + ", ".join(
+            f"{n} x {describe_ingredient(ing)}" for n, ing in short))
+        reasons.append("missing")
     if problems:
-        return False, fail + "; ".join(problems), None
+        return _failed(fail + "; ".join(problems), *reasons,
+                       missing=[ingredient_data(ing, n) for n, ing in short])
 
     w.inv.subtract(used)
     w.inv[recipe.output] += recipe.count
@@ -199,16 +231,19 @@ def _smelt(w: _Work, book: RecipeBook, item: str) -> Outcome:
     fail = f"smelt {item} failed: "
     recipe = book.smelting_for(item)
     if recipe is None:
-        return False, fail + "it cannot be smelted", None
+        return _failed(fail + "it cannot be smelted", "not_smeltable")
 
     fuel = None if w.fuel_credit else _pick_fuel(w.inv, book, reserved=item)
-    problems = []
+    problems, reasons, missing = [], [], []
     if w.inv[item] < 1:
         problems.append(f"missing 1 x {item}")
+        reasons.append("missing")
+        missing.append({"qty": 1, "any_of": [item], "tag": None})
     if not w.fuel_credit and fuel is None:
         problems.append("no fuel (coal, charcoal or any planks)")
+        reasons.append("no_fuel")
     if problems:
-        return False, fail + "; ".join(problems), None
+        return _failed(fail + "; ".join(problems), *reasons, missing=missing)
 
     burned = None
     if fuel is not None:
@@ -222,7 +257,10 @@ def _smelt(w: _Work, book: RecipeBook, item: str) -> Outcome:
     burn_text = f"burned 1 {burned}, " if burned else ""
     message = (f"smelted 1 {item} into {recipe.count} {recipe.output} "
                f"({burn_text}{w.fuel_credit} smelt(s) of fuel left)")
-    data = {"used": {item: 1}, "made": {recipe.output: recipe.count},
+    used = {item: 1}
+    if burned:
+        used[burned] = used.get(burned, 0) + 1
+    data = {"used": used, "made": {recipe.output: recipe.count},
             "burned": burned, "fuel_credit": w.fuel_credit}
     return True, message, data
 
@@ -250,18 +288,19 @@ def apply(
     name, args = action[0], tuple(action[1:])
     if state.steps >= step_cap:
         message = f"{name} refused: step cap of {step_cap} reached"
-        return state, ActionResult(0, name, args, False, message)
+        data = {"reasons": ["step_cap"], "step_cap": step_cap}
+        return state, ActionResult(0, name, args, False, message, data)
 
     step = state.steps + 1
     handler = HANDLERS.get(name)
     work = _Work(Counter(state.inv), state.fuel_credit)
     if handler is None:
-        ok, message, data = False, f"unknown action {name!r}", None
+        ok, message, data = _failed(f"unknown action {name!r}", "unknown_action")
     else:
         try:
             ok, message, data = handler(work, book, *args)
         except TypeError:
-            ok, message, data = False, f"{name} failed: wrong arguments {args!r}", None
+            ok, message, data = _failed(f"{name} failed: wrong arguments {args!r}", "bad_args")
 
     if ok:
         new_state = State(_freeze(work.inv), step, work.fuel_credit)

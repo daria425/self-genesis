@@ -127,4 +127,4 @@ if __name__ == "__main__":  # uv run python -m frozen.grader.grader iron_pickaxe
 
     _grade = grade(**_args)
     log.info("\nGrade: %r", _grade)
-    log.info("\nto_dict:\n%s", json.dumps(to_dict(_grade, _sim.log), indent=2, default=str))
+    log.info("\nto_dict:\n%s", json.dumps(to_dict(_grade, _sim.log), indent=2))
