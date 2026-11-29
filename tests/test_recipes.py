@@ -156,3 +156,15 @@ def test_real_snapshot_iron_ingot_has_smelt_and_craft_routes_but_no_blasting(boo
 
 def test_raw_material_has_no_recipes(book):
     assert book.recipes_for("honeycomb") == []
+
+
+def test_every_unstartable_loop_has_exactly_one_gatherable_base_item(book):
+    from frozen.data.recipes import GATHERABLE_LOOP_ITEMS
+    loops = book.loop_items - {i for i in book.loop_items if i.endswith("_smithing_template")}
+    assert GATHERABLE_LOOP_ITEMS <= loops
+    # every other loop item is the storage side, made from one of the base items
+    for item in loops - GATHERABLE_LOOP_ITEMS:
+        made_from = {k for r in book.recipes_for(item) for ing in r.ingredients for k in ing.any_of}
+        assert made_from & GATHERABLE_LOOP_ITEMS, item
+    assert GATHERABLE_LOOP_ITEMS <= book.raw_items
+    assert not (loops - GATHERABLE_LOOP_ITEMS) & book.raw_items

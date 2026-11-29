@@ -18,6 +18,13 @@ SHAPELESS = "minecraft:crafting_shapeless"
 SMELTING = "minecraft:smelting"
 KEPT_TYPES = {SHAPED, SHAPELESS, SMELTING}
 
+# World rule (journal/0006): the base item of each storage loop is gatherable. Its only
+# recipe unpacks a storage block that is itself made from the item (raw_gold <-> raw_gold_block),
+# so nothing could start the loop. In Minecraft these come from mining, farming or mobs.
+GATHERABLE_LOOP_ITEMS = frozenset({
+    "wheat", "raw_iron", "raw_gold", "raw_copper", "slime_ball", "honey_bottle", "resin_clump",
+})
+
 SMALL_GRID = 2  # in-hand grid is 2x2; anything bigger needs a crafting table
 
 
@@ -194,10 +201,27 @@ class RecipeBook:
 
     @cached_property
     def raw_items(self) -> frozenset[str]:
-        """Items used as an ingredient somewhere that no recipe produces, i.e. gatherable."""
+        """Gatherable items: used as an ingredient somewhere and no recipe produces them,
+        plus GATHERABLE_LOOP_ITEMS."""
         used = {item for r in self.all() for ing in r.ingredients for item in ing.any_of}
-        return frozenset(used - self._by_output.keys())
+        return frozenset((used - self._by_output.keys()) | GATHERABLE_LOOP_ITEMS)
 
+    @cached_property
+    def loop_items(self) -> frozenset[str]:
+        """Items whose every recipe needs something that can only be made from the item.
+
+        These can't be obtained from nothing. Both sides of a storage loop show up here
+        (raw_gold and raw_gold_block), plus self-copying recipes (armor trim templates).
+        """
+        def only_from(made: str, item: str) -> bool:
+            recipes = self.recipes_for(made)
+            return bool(recipes) and all(
+                any(ing.any_of == (item,) for ing in r.ingredients) for r in recipes)
+
+        return frozenset(
+            item for item, recipes in self._by_output.items()
+            if all(any(all(only_from(k, item) for k in ing.any_of) for ing in r.ingredients)
+                   for r in recipes))
 
 if __name__ == "__main__":
     # Demo: look up names and print what they are.

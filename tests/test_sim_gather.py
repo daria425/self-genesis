@@ -29,10 +29,23 @@ def test_gather_crafted_item_fails_without_changing_inventory(book):
     assert sim.inventory().data["inv"] == {}
 
 
-def test_raw_iron_is_not_gatherable_because_a_recipe_makes_it(book):
-    # raw_iron comes from raw_iron_block; you gather iron_ore instead
-    r = Sim(book, {"stone_pickaxe": 1}).gather("raw_iron")
-    assert not r.ok and "not a raw resource" in r.message
+@pytest.mark.parametrize("item, too_weak, enough", [
+    ("raw_iron", "wooden_pickaxe", "stone_pickaxe"),
+    ("raw_copper", "wooden_pickaxe", "stone_pickaxe"),
+    ("raw_gold", "stone_pickaxe", "iron_pickaxe"),
+])
+def test_raw_ores_from_storage_loops_need_the_same_tier_as_their_ore(book, item, too_weak, enough):
+    assert not Sim(book, {too_weak: 1}).gather(item).ok
+    assert Sim(book, {enough: 1}).gather(item).data["made"] == {item: 1}
+
+
+def test_wheat_breaks_the_hay_loop_and_is_gatherable_bare_handed(book):
+    assert Sim(book).gather("wheat").ok
+
+
+def test_storage_block_side_of_a_loop_stays_craft_only(book):
+    r = Sim(book, {"iron_pickaxe": 1}).gather("raw_gold_block")
+    assert not r.ok and r.data["reasons"] == ["not_raw"]
 
 
 def test_gather_unknown_item_fails(book):

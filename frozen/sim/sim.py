@@ -183,6 +183,14 @@ def _gather(w: _Work, book: RecipeBook, resource: str) -> Outcome:
 def _get_recipe(_w: _Work, book: RecipeBook, item: str) -> Outcome:
     item = strip(item)
     recipes = book.recipes_for(item)
+    if recipes and item in book.raw_items:  # a storage-loop item: gatherable, and has recipes
+        needed = TOOL_RULES.get(item)
+        tool = f"needs {needed} or better" if needed else "no tool needed"
+        lines = "\n".join("  " + describe_recipe(r) for r in recipes)
+        data = {"item": item, "raw": True, "min_pickaxe": needed,
+                "recipes": [recipe_data(r) for r in recipes]}
+        return True, (f"{item}: a raw resource, gather it ({tool}); "
+                      f"also {len(recipes)} recipe(s)\n{lines}"), data
     if recipes:
         lines = "\n".join("  " + describe_recipe(r) for r in recipes)
         data = {"item": item, "raw": False, "recipes": [recipe_data(r) for r in recipes]}

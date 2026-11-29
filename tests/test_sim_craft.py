@@ -34,6 +34,13 @@ def test_get_recipe_on_raw_item_says_gather_and_which_tool(book, item, pickaxe, 
     assert r.message == f"{item}: no recipe; it is a raw resource, gather it ({tool})"
 
 
+def test_get_recipe_on_a_loop_item_says_raw_with_its_tool_and_still_lists_recipes(book):
+    r = Sim(book).get_recipe("raw_gold")
+    assert r.data["raw"] is True and r.data["min_pickaxe"] == "iron_pickaxe"
+    assert [x["id"] for x in r.data["recipes"]] == ["raw_gold"]
+    assert "gather it (needs iron_pickaxe or better)" in r.message
+
+
 def test_get_recipe_lists_the_items_a_tag_accepts(book):
     r = Sim(book).get_recipe("iron_pickaxe")
     assert "3 x any iron_tool_materials (iron_ingot)" in r.message

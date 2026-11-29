@@ -58,6 +58,7 @@ Successes that change the inventory carry `used` and `made`. Every failure carri
 | `gather("oak_log")`      | `{"used": {}, "made": {"oak_log": 1}}`                                                                                                       |
 | `get_recipe("stick")`    | `{"item": "stick", "raw": false, "recipes": [{"id": "stick", "kind": "craft", "output": "stick", "count": 4, "needs_table": false, "ingredients": [{"qty": 2, "any_of": ["oak_planks", "spruce_planks", ...], "tag": "planks"}]}]}` |
 | `get_recipe("iron_ore")` | `{"item": "iron_ore", "raw": true, "min_pickaxe": "stone_pickaxe"}` (`null` if no tool is needed)                                            |
+| `get_recipe("raw_gold")` | `{"item": "raw_gold", "raw": true, "min_pickaxe": "iron_pickaxe", "recipes": [...]}`: a storage-loop item (journal/0006) is raw and still lists its recipes |
 | `craft("oak_planks")`    | `{"used": {"oak_log": 1}, "made": {"oak_planks": 4}}`                                                                                        |
 | `smelt("iron_ore")`      | `{"used": {"iron_ore": 1, "oak_planks": 1}, "made": {"iron_ingot": 1}, "burned": "oak_planks", "fuel_credit": 0}` (`burned` is `null` when leftover fuel credit pays for it) |
 

@@ -1,7 +1,8 @@
 """World rules for the sim, as plain constants (see journal/0002 and journal/0006).
 
-Anything no recipe produces is gatherable bare-handed, except the items listed in
-TOOL_RULES, which need at least that pickaxe tier.
+Anything no recipe produces is gatherable bare-handed (plus the storage-loop base items
+in frozen.data.recipes.GATHERABLE_LOOP_ITEMS), except the items listed in TOOL_RULES,
+which need at least that pickaxe tier.
 """
 
 # Pickaxe tiers, weakest first. Golden mines like wooden.
@@ -23,6 +24,9 @@ TOOL_RULES = {
     "nether_gold_ore": "wooden_pickaxe",
     "nether_quartz_ore": "wooden_pickaxe",
     "iron_ore": "stone_pickaxe",
+    "raw_iron": "stone_pickaxe",  # raw ores need the same tier as their ore
+    "raw_copper": "stone_pickaxe",
+    "raw_gold": "iron_pickaxe",
     "deepslate_iron_ore": "stone_pickaxe",
     "copper_ore": "stone_pickaxe",
     "deepslate_copper_ore": "stone_pickaxe",

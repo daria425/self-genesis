@@ -4,7 +4,10 @@
    they need to run (crafting table, pickaxes, fuel).
 2. Model: integer counts for every recipe run and gather; item balances; fuel; and
    yes/no "must hold one" rules for the table and pickaxes (needed, never used up).
-3. Solve twice: minimise raw items gathered, then (with that fixed) minimise actions.
+3. Solve three times: minimise raw items gathered; then, with that fixed, minimise
+   actions; then, with both fixed, minimise how many distinct items are made or gathered.
+   The last one keeps plans to one wood type where it can: the sim takes "any planks"
+   in `any_of` order, so a plan that mixes types can't always be replayed.
 4. Order + verify: turn the counts into a sequence by repeatedly running any action
    the sim accepts. Getting stuck or missing the target is a solver bug and raises.
 """
@@ -182,9 +185,22 @@ def _solve_counts(
     best_raw = round(pulp.value(raw) or 0)
 
     prob += raw <= best_raw
-    prob.setObjective(raw + pulp.lpSum(runs.values()))
+    steps = raw + pulp.lpSum(runs.values())
+    prob.setObjective(steps)
     if prob.solve(solver).status != pulp.LpSolveStatus.Optimal:
         raise SolverError(f"{target}: second solve failed after raw cost was fixed")
+    best_steps = round(pulp.value(steps))
+
+    prob += steps <= best_steps
+    kinds = []  # 1 if the item is made or gathered at all
+    for i in items:
+        if produced[i]:
+            made = var("Binary")
+            prob += pulp.lpSum(produced[i]) <= BIG_M * made
+            kinds.append(made)
+    prob.setObjective(pulp.lpSum(kinds))
+    if prob.solve(solver).status != pulp.LpSolveStatus.Optimal:
+        raise SolverError(f"{target}: third solve failed after raw cost and steps were fixed")
 
     counts: Counter = Counter()
     for i, v in gathers.items():
