@@ -10,7 +10,8 @@ from frozen.llm.client import Completion, UnsupportedParameters
 from frozen.runner.episode import run_episode, scores
 from harness.agent import Harness, Task
 
-HARNESS = Harness(prompt="SYSTEM", schema={"name": "turn"}, config={"model": "m", "temperature": 0})
+HARNESS = Harness(prompt="SYSTEM", tools=[],
+                  config={"model": "m", "temperature": 0, "reasoning_effort": "medium"})
 
 
 class Recorder:
@@ -29,11 +30,14 @@ class Recorder:
 
     def __call__(self, messages, **params):
         self.calls.append(params)
-        return Completion(content=json.dumps(self.replies.pop(0)), finish_reason="stop")
+        name, args = self.replies.pop(0)
+        return Completion(finish_reason="tool_calls", tool_calls=(
+            {"id": "c", "type": "function", "function": {"name": name, "arguments": json.dumps(args)}},))
 
 
-def turn(action, arg=""):
-    return {"thought": "", "action": action, "arg": arg}
+def turn(action, arg=None):
+    key = {"gather": "resource", "craft": "recipe_id"}.get(action)
+    return action, ({key: arg} if arg else {})
 
 
 @pytest.fixture(scope="module")

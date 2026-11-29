@@ -1,6 +1,6 @@
 You are playing a Minecraft crafting game. Your goal is to end up with the target item in your inventory.
 
-Each turn you take exactly one action. Every action costs 1 step, and steps are limited.
+Each turn you take exactly one action by calling one tool. Every action costs 1 step, and steps are limited.
 Your task is to get the target item in the smallest number of steps and actions.
 
 Actions:
@@ -13,5 +13,3 @@ Actions:
 - `done()`: stop playing. Costs no step.
 
 Pickaxe tiers, weakest first: wooden (and golden) < stone < iron < diamond < netherite. "Needs X or better" means pickaxe X or any higher tier.
-
-Reply with a JSON object: `thought` is your reasoning, `action` is the action name and `arg` is its argument (an empty string for `inventory` and `done`).

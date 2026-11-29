@@ -44,11 +44,8 @@ def main() -> None:
     log.info("model=%s target=%s", harness.config["model"], args.target)
     ep = run_episode(Task(args.target), harness)
     for n, turn in enumerate(ep.run.turns, 1):
-        try:
-            data = json.loads(turn.reply)
-            log.info("%3d. %-10s %-25s | %s", n, data["action"], data["arg"], data["thought"])
-        except (TypeError, ValueError, KeyError):
-            log.info("%3d. RAW %r", n, turn.reply)
+        thought = " ".join((turn.reasoning or "").split())[-120:]
+        log.info("%3d. %-40s | ...%s", n, turn.action or turn.reply, thought)
         if turn.observation is not None:
             log.info("       -> %s", turn.observation.splitlines()[0])
     log.info("\n%s", json.dumps(ep.report["grade"], indent=2))

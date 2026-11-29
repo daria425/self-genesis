@@ -1,9 +1,12 @@
-"""v0 task agent: a bare ReAct loop.
+"""v0 Task Runner: a bare ReAct loop over native tool calls.
 
-Each turn the model replies with one JSON action. The action runs in the sim, and the
-sim's message goes back as the next user message. This is deliberately not robust: a
-reply that can't be read as an action ends the run. Making it robust is the
-meta-agent's job.
+Each turn the model calls one tool (one per sim action). The first tool call runs in the
+sim and the sim's message goes back as its tool result; any further calls in the same
+reply are dropped from the history, so every tool_call_id in it has an answer. The
+model's thoughts are its reasoning tokens (`reasoning.effort` in config.yaml).
+
+This is deliberately not robust: a reply without a usable tool call ends the run.
+Making it robust is the Meta Agent's job.
 
 The sim and the model are only reached through the injected `act` and `client`
 callables, so `harness/` never imports `frozen/`.
@@ -39,6 +42,8 @@ class Completion(Protocol):
 
     content: str | None
     finish_reason: str | None
+    tool_calls: tuple[dict[str, Any], ...]  # OpenAI format: {"id", "type", "function": {"name", "arguments"}}
+    reasoning: str | None
     error: str | None
     error_kind: Literal["timeout", "infra"] | None  # set when the call failed
 
@@ -62,15 +67,15 @@ class Harness:
     """The editable parts of the agent, loaded from `harness/`."""
 
     prompt: str
-    schema: dict[str, Any]
+    tools: list[dict[str, Any]]
     config: dict[str, Any]
 
     @classmethod
     def load(cls, root: Path = HARNESS_DIR) -> "Harness":
-        """Read prompt.md, schema.json and config.yaml from `root`."""
+        """Read prompt.md, tools.json and config.yaml from `root`."""
         return cls(
             prompt=(root / "prompt.md").read_text(),
-            schema=json.loads((root / "schema.json").read_text()),
+            tools=json.loads((root / "tools.json").read_text()),
             config=yaml.safe_load((root / "config.yaml").read_text()),
         )
 
@@ -79,9 +84,10 @@ class Harness:
 class Turn:
     """One model reply and what came of it."""
 
-    reply: str | None  # raw model output
+    reply: str | None  # raw model output: JSON of {"content", "tool_calls"}
     action: tuple | None  # what was sent to the sim; None for done or unparseable
     observation: str | None  # the sim's message
+    reasoning: str | None = None  # the model's reasoning tokens, if any
 
 
 Status = Literal["done", "step_cap", "unparseable", "timeout", "infra_error"]
@@ -108,19 +114,23 @@ def request_params(harness: Harness) -> dict[str, Any]:
     return {
         "model": cfg["model"],
         "temperature": cfg["temperature"],
-        "response_format": {"type": "json_schema", "json_schema": harness.schema},
+        "tools": harness.tools,
+        "reasoning": {"effort": cfg["reasoning_effort"]},
     }
 
 
-def parse(reply: str | None) -> tuple:
-    """Model reply -> action tuple, e.g. ("craft", "stick") or ("inventory",).
+def parse(tool_calls: tuple[dict[str, Any], ...]) -> tuple:
+    """First tool call -> action tuple, e.g. ("craft", "stick") or ("inventory",).
 
-    Raises ValueError, KeyError or TypeError if the reply isn't a JSON object with
-    `action` and `arg`. Nothing else is checked; the sim rejects bad actions itself.
+    The arguments are passed in the order the model wrote them. Raises IndexError if
+    there is no tool call, and ValueError, KeyError or TypeError if the call can't be
+    read. Nothing else is checked; the sim rejects bad actions itself.
     """
-    data = json.loads(reply)  # TypeError on None
-    action, arg = data["action"], data["arg"]
-    return (action,) if arg == "" else (action, arg)
+    fn = tool_calls[0]["function"]
+    args = json.loads(fn["arguments"] or "{}")
+    if not isinstance(args, dict):
+        raise TypeError(f"arguments are not an object: {args!r}")
+    return (fn["name"], *args.values())
 
 
 @observe(name="task-agent", as_type="agent")
@@ -141,28 +151,28 @@ def run(task: Task, act: Act, client: Chat, harness: Harness | None = None) -> R
         if completion.error_kind is not None:  # the client has already retried transient errors
             return Run("infra_error", tuple(turns), completion.error)
 
-        reply = completion.content
+        reply = json.dumps({"content": completion.content, "tool_calls": list(completion.tool_calls)})
         try:
-            action = parse(reply)
-        except (ValueError, KeyError, TypeError) as e:
-            turns.append(Turn(reply, None, None))
+            action = parse(completion.tool_calls)
+        except (IndexError, ValueError, KeyError, TypeError) as e:
+            turns.append(Turn(reply, None, None, completion.reasoning))
             return Run(
                 "unparseable",
                 tuple(turns),
-                f"unparseable model output (finish_reason={completion.finish_reason!r}, {e!r}): {reply!r}",
+                f"unparseable model output (finish_reason={completion.finish_reason!r}, {e!r}): {reply}",
             )
 
         if action[0] == "done":
-            turns.append(Turn(reply, None, None))
+            turns.append(Turn(reply, None, None, completion.reasoning))
             return Run("done", tuple(turns))
 
         result = act(*action)
-        turns.append(Turn(reply, action, result.message))
+        turns.append(Turn(reply, action, result.message, completion.reasoning))
         if result.step == 0:
             return Run("step_cap", tuple(turns), result.message)
-        messages.append({"role": "assistant", "content": reply})
-        messages.append({"role": "user", "content": result.message})
-
+        call = completion.tool_calls[0]
+        messages.append({"role": "assistant", "content": completion.content, "tool_calls": [call]})
+        messages.append({"role": "tool", "tool_call_id": call["id"], "content": result.message})
 
 if __name__ == "__main__":  # dev entrypoint: uv run python -m harness.agent iron_pickaxe
     import sys
