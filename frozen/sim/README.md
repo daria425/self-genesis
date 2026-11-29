@@ -8,24 +8,27 @@ The mini Minecraft engine. Rules are in `journal/0002` and `journal/0006`. The `
 ## Call stack for a single run
 
 ```
-scripts/try_model.py
-  sim = Sim(book, start)                      # State + empty sim.log
-  harness.agent.run(task, act=sim.do, client, harness)
-    loop:
-      client.chat.completions.create(...)     # model replies {"thought", "action", "arg"}
-      parse(reply) -> ("craft", "stick")      # unreadable -> Run("unparseable")
-      act(*action)  == sim.do("craft", "stick")
-        apply(state, action, book, step_cap)
-          HANDLERS[name](work, book, *args) -> (ok, message, data)
-        -> ActionResult(step, action, args, ok, message, data)
-        sim.log.append(result)
-      model is sent result.message only      # data never reaches the model (v0)
-    -> Run(status, turns, error)              # done | step_cap | unparseable | timeout | infra_error
-
-grading (not yet wired into try_model):
-  plan  = frozen.solver.solve(target, start, book)
-  g     = frozen.grader.grade(target, sim.log, sim.state.inv, plan, run.status, run.error)
-  out   = frozen.grader.to_dict(g, sim.log)   # JSON the Meta Agent reads
+scripts/try_model.py (dev) / eval runner (later)
+  frozen.runner.episode.run_episode(task, harness)
+    client = StrictRouting(OpenAI(timeout=120))  # forces provider.require_parameters
+    plan   = frozen.solver.solve(target, start, book)
+    Langfuse span "episode":
+      sim = Sim(book, start)                      # State + empty sim.log
+      harness.agent.run(task, act=sim.do, client, harness)
+        loop:
+          client.chat.completions.create(...)     # model replies {"thought", "action", "arg"}
+          parse(reply) -> ("craft", "stick")      # unreadable -> Run("unparseable")
+          act(*action)  == sim.do("craft", "stick")
+            apply(state, action, book, step_cap)
+              HANDLERS[name](work, book, *args) -> (ok, message, data)
+            -> ActionResult(step, action, args, ok, message, data)
+            sim.log.append(result)
+          model is sent result.message only      # data never reaches the model (v0)
+        -> Run(status, turns, error)              # done | step_cap | unparseable | timeout | infra_error
+      g      = frozen.grader.grade(target, sim.log, sim.state.inv, plan, run.status, run.error)
+      report = frozen.grader.to_dict(g, sim.log)  # JSON the Meta Agent reads; span output
+      scores pushed to the trace                  # status, success, invalid_actions, waste, efficiency
+    -> Episode(run, grade, report)
 ```
 
 ## `ActionResult`
