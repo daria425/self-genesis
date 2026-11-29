@@ -20,7 +20,7 @@ scripts/try_model.py
         -> ActionResult(step, action, args, ok, message, data)
         sim.log.append(result)
       model is sent result.message only      # data never reaches the model (v0)
-    -> Run(status, turns, error)              # done | step_cap | unparseable | infra_error
+    -> Run(status, turns, error)              # done | step_cap | unparseable | timeout | infra_error
 
 grading (not yet wired into try_model):
   plan  = frozen.solver.solve(target, start, book)

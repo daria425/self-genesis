@@ -31,6 +31,8 @@ from harness.agent import Harness, Task, run  # noqa: E402
 
 log = logging.getLogger("try_model")
 
+REQUEST_TIMEOUT = 120  # seconds per model call; a timeout ends the run as a model failure
+
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
@@ -46,7 +48,11 @@ def main() -> None:
     if args.model:
         harness = replace(harness, config={**harness.config, "model": args.model})
     sim = Sim(RecipeBook())
-    llm = OpenAI(base_url="https://openrouter.ai/api/v1", api_key=os.environ["OPENROUTER_API_KEY"])
+    llm = OpenAI(
+        base_url="https://openrouter.ai/api/v1",
+        api_key=os.environ["OPENROUTER_API_KEY"],
+        timeout=REQUEST_TIMEOUT,
+    )
 
     log.info("model=%s target=%s", harness.config["model"], args.target)
     outcome = run(Task(args.target), sim.do, llm, harness)

@@ -106,3 +106,10 @@ def test_api_failure_is_an_infra_error_not_an_agent_failure():
     result = run(Task("stick"), FakeAct(), FakeClient([reply("gather", "oak_log"), error]), HARNESS)
     assert result.status == "infra_error"
     assert len(result.turns) == 1  # the turn before the failure is kept
+
+
+def test_timeout_is_a_model_failure_not_an_infra_error():
+    error = openai.APITimeoutError(request=httpx.Request("POST", "https://openrouter.ai"))
+    result = run(Task("stick"), FakeAct(), FakeClient([reply("gather", "oak_log"), error]), HARNESS)
+    assert result.status == "timeout"
+    assert len(result.turns) == 1

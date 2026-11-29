@@ -70,7 +70,7 @@ class Turn:
     observation: str | None  # the sim's message
 
 
-Status = Literal["done", "step_cap", "unparseable", "infra_error"]
+Status = Literal["done", "step_cap", "unparseable", "timeout", "infra_error"]
 
 
 @dataclass(frozen=True)
@@ -118,6 +118,8 @@ def run(task: Task, act: Act, client: openai.OpenAI, harness: Harness | None = N
                 messages=messages,
                 response_format={"type": "json_schema", "json_schema": harness.schema},
             )
+        except openai.APITimeoutError as e:  # a stall is the model's failure, not infra
+            return Run("timeout", tuple(turns), f"{type(e).__name__}: {e}")
         except openai.APIError as e:  # the SDK has already retried transient errors
             return Run("infra_error", tuple(turns), f"{type(e).__name__}: {e}")
 
