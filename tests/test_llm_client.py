@@ -1,0 +1,198 @@
+"""OpenRouter client: retry policy, preflight, forced routing, response checks. No network."""
+
+import json
+
+import httpx
+import pytest
+
+from frozen.llm.client import (
+    MAX_RETRIES,
+    OpenRouterChat,
+    UnsupportedParameters,
+    backoff,
+    classify,
+    missing_parameters,
+    parse_body,
+    request_body,
+    required_parameters,
+)
+
+MODEL = "qwen/qwen3.7-flash"
+MESSAGES = [{"role": "user", "content": "hi"}]
+
+
+def ok_body(content="{}", model=MODEL, **message):
+    return {"model": model, "provider": "Alibaba",
+            "choices": [{"finish_reason": "stop",
+                         "message": {"role": "assistant", "content": content, **message}}],
+            "usage": {"prompt_tokens": 5, "completion_tokens": 7, "total_tokens": 12,
+                      "completion_tokens_details": {"reasoning_tokens": 3}, "cost": 1e-5}}
+
+
+class Script:
+    """MockTransport handler: answers each request with the next scripted item."""
+
+    def __init__(self, *items):
+        self.items = list(items)
+        self.requests: list[httpx.Request] = []
+
+    def __call__(self, request: httpx.Request) -> httpx.Response:
+        self.requests.append(request)
+        item = self.items.pop(0)
+        if isinstance(item, Exception):
+            raise item
+        return item
+
+
+def chat(script: Script, sleeps: list | None = None) -> OpenRouterChat:
+    sleeps = [] if sleeps is None else sleeps
+    return OpenRouterChat("k", transport=httpx.MockTransport(script), sleep=sleeps.append)
+
+
+# --- classify / backoff -------------------------------------------------------
+
+@pytest.mark.parametrize("outcome, verdict", [
+    (429, "retry"), (502, "retry"), (503, "retry"), (504, "retry"),
+    (400, "infra"), (401, "infra"), (404, "infra"), (500, "infra"),
+    (httpx.ConnectError("x"), "retry"), (httpx.RemoteProtocolError("x"), "retry"),
+    (httpx.ReadTimeout("x"), "timeout"), (httpx.ConnectTimeout("x"), "timeout"),
+    (httpx.PoolTimeout("x"), "timeout"),
+    (ValueError("x"), "infra"),
+])
+def test_classify(outcome, verdict):
+    assert classify(outcome) == verdict
+
+
+def test_backoff_honours_retry_after_seconds_capped_else_doubles():
+    assert backoff(1, "7") == 7.0
+    assert backoff(1, "9999") == 30.0
+    assert backoff(1, "Wed, 21 Oct 2026 07:28:00 GMT") == 1.0  # dates fall back
+    assert [backoff(n, None) for n in (1, 2, 3)] == [1.0, 2.0, 4.0]
+
+
+# --- retry loop ---------------------------------------------------------------
+
+def test_503_then_200_succeeds_after_one_retry():
+    script = Script(httpx.Response(503), httpx.Response(200, json=ok_body("hello")))
+    sleeps = []
+    out = chat(script, sleeps)(MESSAGES, model=MODEL)
+    assert out.error is None and out.content == "hello"
+    assert len(script.requests) == 2 and sleeps == [1.0]
+
+
+def test_429_waits_for_retry_after():
+    script = Script(httpx.Response(429, headers={"retry-after": "5"}),
+                    httpx.Response(200, json=ok_body()))
+    sleeps = []
+    chat(script, sleeps)(MESSAGES, model=MODEL)
+    assert sleeps == [5.0]
+
+
+def test_retries_run_out_as_infra():
+    script = Script(*[httpx.Response(503, text="busy")] * (MAX_RETRIES + 1))
+    out = chat(script)(MESSAGES, model=MODEL)
+    assert out.error_kind == "infra" and "503" in out.error
+    assert len(script.requests) == MAX_RETRIES + 1
+
+
+def test_connection_error_is_retried():
+    script = Script(httpx.ConnectError("reset"), httpx.Response(200, json=ok_body()))
+    assert chat(script)(MESSAGES, model=MODEL).error is None
+
+
+def test_timeout_is_never_retried():
+    script = Script(httpx.ReadTimeout("slow"), httpx.Response(200, json=ok_body()))
+    out = chat(script)(MESSAGES, model=MODEL)
+    assert out.error_kind == "timeout"
+    assert len(script.requests) == 1
+
+
+def test_other_4xx_is_infra_at_once_with_the_body():
+    script = Script(httpx.Response(404, text="No endpoints found"))
+    out = chat(script)(MESSAGES, model=MODEL)
+    assert out.error_kind == "infra" and "No endpoints found" in out.error
+    assert len(script.requests) == 1
+
+
+# --- request body -------------------------------------------------------------
+
+def test_require_parameters_is_forced_even_if_caller_disables_it():
+    body = request_body(MESSAGES, {"model": MODEL, "provider": {"sort": "price",
+                                                                "require_parameters": False}})
+    assert body["provider"] == {"sort": "price", "require_parameters": True}
+
+
+def test_sent_body_carries_params_messages_and_forced_routing():
+    script = Script(httpx.Response(200, json=ok_body()))
+    chat(script)(MESSAGES, model=MODEL, temperature=0, tools=[{"type": "function"}])
+    sent = json.loads(script.requests[0].content)
+    assert sent == {"model": MODEL, "temperature": 0, "tools": [{"type": "function"}],
+                    "messages": MESSAGES, "provider": {"require_parameters": True}}
+
+
+# --- response checks ----------------------------------------------------------
+
+def test_parse_body_keeps_reply_tool_calls_reasoning_and_who_served_it():
+    call = {"id": "c1", "type": "function", "function": {"name": "craft", "arguments": "{}"}}
+    out = parse_body(ok_body(None, tool_calls=[call], reasoning="hmm"), MODEL)
+    assert out.error is None
+    assert out.tool_calls == (call,) and out.reasoning == "hmm" and out.content is None
+    assert (out.provider, out.model, out.finish_reason) == ("Alibaba", MODEL, "stop")
+
+
+@pytest.mark.parametrize("body, needle", [
+    ({"model": MODEL, "choices": []}, "no choices"),
+    ({"error": {"code": 502, "message": "upstream"}}, "upstream"),
+    (ok_body(model="qwen/other"), "served model"),
+    ({**ok_body(), "choices": [{"error": {"message": "boom"}, "message": {}}]}, "boom"),
+    ([], "not a JSON object"),
+])
+def test_bad_200_bodies_are_infra(body, needle):
+    out = parse_body(body, MODEL)
+    assert out.error_kind == "infra" and needle in out.error
+
+
+# --- preflight ----------------------------------------------------------------
+
+ALIBABA = {"provider_name": "Alibaba", "supported_parameters": [
+    "reasoning", "max_tokens", "temperature", "response_format", "tools", "tool_choice"]}
+
+
+@pytest.mark.parametrize("params, needed", [
+    ({"model": MODEL, "temperature": 0}, {"temperature"}),
+    ({"model": MODEL, "response_format": {"type": "json_object"}}, {"response_format"}),
+    ({"model": MODEL, "response_format": {"type": "json_schema", "json_schema": {}}},
+     {"response_format", "structured_outputs"}),
+    ({"model": MODEL, "tools": [], "tool_choice": "required", "reasoning": {"effort": "medium"}},
+     {"tools", "tool_choice", "reasoning"}),
+    ({"model": MODEL, "provider": {"sort": "price"}}, set()),
+])
+def test_required_parameters(params, needed):
+    assert required_parameters(params) == needed
+
+
+def test_missing_parameters_needs_one_endpoint_with_everything():
+    other = {"supported_parameters": ["structured_outputs", "response_format"]}
+    assert missing_parameters({"response_format", "temperature"}, [ALIBABA, other]) is None
+    # Split across endpoints isn't enough: require_parameters routes to a single one.
+    assert missing_parameters({"structured_outputs", "temperature"}, [ALIBABA, other]) in (
+        {"structured_outputs"}, {"temperature"})
+    assert missing_parameters({"temperature"}, []) == {"temperature"}
+
+
+def endpoints_response(*endpoints):
+    return httpx.Response(200, json={"data": {"endpoints": list(endpoints)}})
+
+
+def test_check_supported_rejects_json_schema_without_structured_outputs():
+    script = Script(endpoints_response(ALIBABA))
+    with pytest.raises(UnsupportedParameters, match="structured_outputs"):
+        chat(script).check_supported(
+            {"model": MODEL, "response_format": {"type": "json_schema", "json_schema": {}}})
+    assert script.requests[0].url.path == f"/api/v1/models/{MODEL}/endpoints"
+
+
+def test_check_supported_accepts_json_object():
+    script = Script(endpoints_response(ALIBABA))
+    chat(script).check_supported(
+        {"model": MODEL, "temperature": 0, "response_format": {"type": "json_object"}})

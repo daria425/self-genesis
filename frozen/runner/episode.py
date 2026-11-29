@@ -2,7 +2,8 @@
 
 Everything here sits outside `harness/`, so the Meta Agent can't change how a run is
 timed, routed, graded or scored:
-- the model client, with its request timeout and `require_parameters` forced on every call
+- the model client (`frozen.llm.client`): timeout, retries, forced `require_parameters`,
+  and a preflight that the model supports the harness's request parameters
 - the Langfuse `episode` span that wraps the run, and the scores pushed to it
 - the solver and grader
 
@@ -10,7 +11,6 @@ The eval runner (Phase 7) loops this over a task set.
 """
 
 import logging
-import os
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any
@@ -19,48 +19,12 @@ from langfuse import get_client
 
 from frozen.data.recipes import RecipeBook
 from frozen.grader.grader import Grade, grade, to_dict
+from frozen.llm.client import OpenRouterChat
 from frozen.sim.sim import Sim
 from frozen.solver.solver import solve
-from harness.agent import Harness, Run, Task, run
+from harness.agent import Harness, Run, Task, request_params, run
 
 log = logging.getLogger(__name__)
-
-OPENROUTER_URL = "https://openrouter.ai/api/v1"
-REQUEST_TIMEOUT = 120  # seconds per model call; a timeout ends the run as a model failure
-
-
-class StrictRouting:
-    """Wraps an OpenAI-style client so every call sets `provider.require_parameters`.
-
-    Without it OpenRouter may route to a provider that ignores `response_format` and
-    silently drops the JSON schema. With it, such providers are skipped; if none is
-    left the call fails, which shows up as `infra_error` instead of a bogus model failure.
-    """
-
-    def __init__(self, client: Any):
-        self._client = client
-        self.chat = _Namespace(completions=_Namespace(create=self._create))
-
-    def _create(self, **kwargs: Any) -> Any:
-        extra = dict(kwargs.pop("extra_body", None) or {})
-        extra["provider"] = {**extra.get("provider", {}), "require_parameters": True}
-        return self._client.chat.completions.create(**kwargs, extra_body=extra)
-
-
-class _Namespace:
-    def __init__(self, **attrs: Any):
-        self.__dict__.update(attrs)
-
-
-def openrouter_client() -> StrictRouting:
-    """The traced OpenRouter client every episode uses by default."""
-    from langfuse.openai import OpenAI
-
-    return StrictRouting(OpenAI(
-        base_url=OPENROUTER_URL,
-        api_key=os.environ["OPENROUTER_API_KEY"],
-        timeout=REQUEST_TIMEOUT,
-    ))
 
 
 @dataclass(frozen=True)
@@ -92,13 +56,19 @@ def scores(g: Grade) -> list[dict[str, Any]]:
 def run_episode(
     task: Task,
     harness: Harness | None = None,
-    client: Any = None,
+    client: OpenRouterChat | None = None,
     book: RecipeBook | None = None,
 ) -> Episode:
-    """Solve, play, grade, score. The solver runs first so an unsolvable task costs nothing."""
+    """Preflight, solve, play, grade, score.
+
+    Preflight and solver run first, so a bad config or an unsolvable task costs nothing.
+    `client.check_supported` raises UnsupportedParameters; that's a config error, not an
+    episode result. (The eval runner will preflight once per task set instead.)
+    """
     book = book or RecipeBook()
     harness = harness or Harness.load()
-    client = client or openrouter_client()
+    client = client or OpenRouterChat()
+    client.check_supported(request_params(harness))
     plan = solve(task.target, task.start, book)
 
     langfuse = get_client()

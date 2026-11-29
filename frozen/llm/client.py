@@ -1,0 +1,225 @@
+"""Our own OpenRouter chat client (ADR-0008).
+
+It lives in `frozen/`, so the Meta Agent can't change timeouts, retries, routing or the
+checks on what served a call. The harness still picks the model, the messages and the
+request parameters.
+
+Every call either uses exactly the parameters asked for or fails with a clear reason:
+- `provider.require_parameters` is forced on every request
+- `check_supported` fails before a run if no endpoint supports the parameters
+- the served model must be the requested one
+- a timeout is never retried; 429, 502-504 and connection errors are retried at most twice
+
+Failures don't raise: the call returns a `Completion` with `error_kind` set, so the
+harness can map it to a run status without importing anything from `frozen/`.
+"""
+
+import logging
+import os
+import time
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, field
+from typing import Any, Literal
+
+import httpx
+from langfuse import get_client
+
+log = logging.getLogger(__name__)
+
+OPENROUTER_URL = "https://openrouter.ai/api/v1"
+REQUEST_TIMEOUT = 120.0  # seconds to wait for a reply; a timeout ends the run as a model failure
+CONNECT_TIMEOUT = 10.0
+MAX_RETRIES = 2
+RETRY_STATUSES = frozenset({429, 502, 503, 504})
+MAX_BACKOFF = 30.0
+
+ErrorKind = Literal["timeout", "infra"]
+
+
+@dataclass(frozen=True)
+class Completion:
+    """One model call: the reply, or why there isn't one."""
+
+    content: str | None = None
+    finish_reason: str | None = None
+    tool_calls: tuple[dict[str, Any], ...] = ()
+    reasoning: str | None = None
+    error: str | None = None
+    error_kind: ErrorKind | None = None
+    provider: str | None = None  # who actually served it
+    model: str | None = None  # the model actually served
+    usage: dict[str, Any] = field(default_factory=dict)
+
+
+class UnsupportedParameters(Exception):
+    """No endpoint of the model supports every parameter we would send."""
+
+
+def classify(outcome: int | BaseException) -> Literal["retry", "timeout", "infra"]:
+    """What to do after a failed attempt: an HTTP status code or the exception raised."""
+    if isinstance(outcome, httpx.TimeoutException):
+        return "timeout"  # checked first: httpx timeouts are also TransportErrors
+    if isinstance(outcome, httpx.TransportError):
+        return "retry"
+    if isinstance(outcome, int) and outcome in RETRY_STATUSES:
+        return "retry"
+    return "infra"
+
+
+def backoff(attempt: int, retry_after: str | None) -> float:
+    """Seconds to wait before retry number `attempt` (1-based). Honours `Retry-After` seconds."""
+    if retry_after is not None:
+        try:
+            return min(max(float(retry_after), 0.0), MAX_BACKOFF)
+        except ValueError:
+            pass  # an HTTP date; fall back to exponential
+    return min(2.0 ** (attempt - 1), MAX_BACKOFF)
+
+
+def required_parameters(params: Mapping[str, Any]) -> set[str]:
+    """OpenRouter `supported_parameters` names that the request parameters need."""
+    needed: set[str] = set()
+    for key, value in params.items():
+        if key in ("model", "provider"):
+            continue
+        if key == "response_format":
+            needed.add("response_format")
+            if value.get("type") == "json_schema":
+                needed.add("structured_outputs")
+        else:
+            needed.add(key)  # temperature, max_tokens, seed, tools, tool_choice, reasoning, ...
+    return needed
+
+
+def missing_parameters(needed: set[str], endpoints: list[dict[str, Any]]) -> set[str] | None:
+    """None if some endpoint supports all of `needed`, else what the closest one lacks."""
+    gaps = [needed - set(e.get("supported_parameters") or ()) for e in endpoints]
+    if any(not gap for gap in gaps):
+        return None
+    return min(gaps, key=len) if gaps else needed
+
+
+def parse_body(body: Any, requested_model: str) -> Completion:
+    """A 200 response body -> Completion. Missing choices or a different model is infra."""
+    if not isinstance(body, dict):
+        return Completion(error=f"response is not a JSON object: {body!r}", error_kind="infra")
+    provider, model = body.get("provider"), body.get("model")
+    usage = body.get("usage") or {}
+    choices = body.get("choices") or []
+    if not choices:
+        return Completion(error=f"no choices in response: {body.get('error', body)!r}",
+                          error_kind="infra", provider=provider, model=model, usage=usage)
+    if model != requested_model:
+        return Completion(error=f"served model {model!r}, requested {requested_model!r}",
+                          error_kind="infra", provider=provider, model=model, usage=usage)
+    choice = choices[0]
+    if choice.get("error"):
+        return Completion(error=f"provider error: {choice['error']!r}", error_kind="infra",
+                          provider=provider, model=model, usage=usage)
+    message = choice.get("message") or {}
+    return Completion(
+        content=message.get("content"),
+        finish_reason=choice.get("finish_reason"),
+        tool_calls=tuple(message.get("tool_calls") or ()),
+        reasoning=message.get("reasoning"),
+        provider=provider,
+        model=model,
+        usage=usage,
+    )
+
+
+def request_body(messages: list[dict], params: Mapping[str, Any]) -> dict[str, Any]:
+    """The JSON we POST. `provider.require_parameters` is always true, whatever was passed."""
+    provider = {**(params.get("provider") or {}), "require_parameters": True}
+    return {**params, "messages": messages, "provider": provider}
+
+
+class OpenRouterChat:
+    """Callable chat client: `chat(messages, model=..., temperature=..., ...) -> Completion`."""
+
+    def __init__(
+        self,
+        api_key: str | None = None,
+        *,
+        base_url: str = OPENROUTER_URL,
+        timeout: float = REQUEST_TIMEOUT,
+        transport: httpx.BaseTransport | None = None,
+        sleep: Callable[[float], None] = time.sleep,
+    ):
+        key = api_key or os.environ["OPENROUTER_API_KEY"]
+        self._http = httpx.Client(
+            base_url=base_url,
+            headers={"Authorization": f"Bearer {key}"},
+            timeout=httpx.Timeout(timeout, connect=CONNECT_TIMEOUT),
+            transport=transport,
+        )
+        self._sleep = sleep
+
+    def check_supported(self, params: Mapping[str, Any]) -> None:
+        """Raise UnsupportedParameters unless some endpoint of `params["model"]` takes them all."""
+        model = params["model"]
+        response = self._http.get(f"/models/{model}/endpoints")
+        response.raise_for_status()
+        endpoints = response.json()["data"]["endpoints"]
+        needed = required_parameters(params)
+        missing = missing_parameters(needed, endpoints)
+        if missing is not None:
+            raise UnsupportedParameters(
+                f"{model}: no endpoint supports {sorted(needed)}; missing {sorted(missing)}")
+
+    def __call__(self, messages: list[dict], **params: Any) -> Completion:
+        model = params["model"]
+        langfuse = get_client()
+        with langfuse.start_as_current_observation(
+            name="chat", as_type="generation", model=model, input=messages,
+            model_parameters={k: v for k, v in params.items()
+                              if k != "model" and isinstance(v, (str, int, float, bool))},
+            metadata={k: v for k, v in params.items()
+                      if k != "model" and not isinstance(v, (str, int, float, bool))},
+        ) as generation:
+            completion = self._send(request_body(messages, params), model)
+            generation.update(
+                output={"content": completion.content, "tool_calls": list(completion.tool_calls),
+                        "reasoning": completion.reasoning},
+                usage_details=_usage_details(completion.usage),
+                cost_details={"total": completion.usage["cost"]} if "cost" in completion.usage else None,
+                metadata={"provider": completion.provider, "served_model": completion.model,
+                          "finish_reason": completion.finish_reason},
+                **({"level": "ERROR", "status_message": completion.error} if completion.error else {}),
+            )
+        return completion
+
+    def _send(self, body: dict[str, Any], model: str) -> Completion:
+        """POST with the retry policy. Returns after success, a timeout, or a final failure."""
+        attempt = 0
+        while True:
+            try:
+                response = self._http.post("/chat/completions", json=body)
+            except httpx.TransportError as e:
+                verdict, error, retry_after = classify(e), f"{type(e).__name__}: {e}", None
+            else:
+                if response.status_code == 200:
+                    try:
+                        return parse_body(response.json(), model)
+                    except ValueError as e:
+                        return Completion(error=f"invalid JSON body: {e}", error_kind="infra")
+                verdict = classify(response.status_code)
+                error = f"HTTP {response.status_code}: {response.text[:500]}"
+                retry_after = response.headers.get("retry-after")
+
+            if verdict == "timeout":
+                return Completion(error=error, error_kind="timeout")
+            if verdict == "infra" or attempt >= MAX_RETRIES:
+                return Completion(error=error, error_kind="infra")
+            attempt += 1
+            wait = backoff(attempt, retry_after)
+            log.warning("retry %d/%d in %.1fs after %s", attempt, MAX_RETRIES, wait, error)
+            self._sleep(wait)
+
+
+def _usage_details(usage: Mapping[str, Any]) -> dict[str, int]:
+    """OpenRouter usage -> Langfuse usage_details."""
+    out = {"input": usage.get("prompt_tokens"), "output": usage.get("completion_tokens"),
+           "total": usage.get("total_tokens"),
+           "reasoning": (usage.get("completion_tokens_details") or {}).get("reasoning_tokens")}
+    return {k: v for k, v in out.items() if isinstance(v, int)}

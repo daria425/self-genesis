@@ -10,13 +10,15 @@ The mini Minecraft engine. Rules are in `journal/0002` and `journal/0006`. The `
 ```
 scripts/try_model.py (dev) / eval runner (later)
   frozen.runner.episode.run_episode(task, harness)
-    client = StrictRouting(OpenAI(timeout=120))  # forces provider.require_parameters
+    client = frozen.llm.client.OpenRouterChat()  # timeout 120s, retries, require_parameters forced
+    client.check_supported(request_params(harness))  # preflight; UnsupportedParameters on a bad config
     plan   = frozen.solver.solve(target, start, book)
     Langfuse span "episode":
       sim = Sim(book, start)                      # State + empty sim.log
       harness.agent.run(task, act=sim.do, client, harness)
         loop:
-          client.chat.completions.create(...)     # model replies {"thought", "action", "arg"}
+          client(messages, **params) -> Completion  # model replies {"thought", "action", "arg"}
+                                                  # error_kind timeout/infra -> Run("timeout"/"infra_error")
           parse(reply) -> ("craft", "stick")      # unreadable -> Run("unparseable")
           act(*action)  == sim.do("craft", "stick")
             apply(state, action, book, step_cap)

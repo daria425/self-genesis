@@ -2,10 +2,9 @@ import json
 from dataclasses import dataclass
 from types import SimpleNamespace
 
-import httpx
-import openai
 import pytest
 
+from frozen.llm.client import Completion
 from harness.agent import Harness, Task, parse, run, task_message
 
 HARNESS = Harness(prompt="SYSTEM", schema={"name": "turn"}, config={"model": "m", "temperature": 0})
@@ -16,21 +15,21 @@ def reply(action: str, arg: str = "") -> str:
 
 
 class FakeClient:
-    """Returns scripted replies in order and records the messages it was sent."""
+    """Returns scripted replies in order and records the messages it was sent.
+
+    A str is a reply; a Completion is returned as is (e.g. one with error_kind set).
+    """
 
     def __init__(self, replies):
         self.replies = list(replies)
         self.sent: list[list[dict]] = []
-        self.chat = SimpleNamespace(completions=SimpleNamespace(create=self._create))
 
-    def _create(self, *, messages, **_):
+    def __call__(self, messages, **_):
         self.sent.append([dict(m) for m in messages])
         item = self.replies.pop(0)
-        if isinstance(item, Exception):
-            raise item
-        return SimpleNamespace(
-            choices=[SimpleNamespace(message=SimpleNamespace(content=item), finish_reason="stop")]
-        )
+        if isinstance(item, Completion):
+            return item
+        return Completion(content=item, finish_reason="stop")
 
 
 @dataclass
@@ -102,14 +101,15 @@ def test_step_cap_refusal_ends_the_run():
 
 
 def test_api_failure_is_an_infra_error_not_an_agent_failure():
-    error = openai.APIConnectionError(request=httpx.Request("POST", "https://openrouter.ai"))
+    error = Completion(error="HTTP 503: down", error_kind="infra")
     result = run(Task("stick"), FakeAct(), FakeClient([reply("gather", "oak_log"), error]), HARNESS)
     assert result.status == "infra_error"
+    assert result.error == "HTTP 503: down"
     assert len(result.turns) == 1  # the turn before the failure is kept
 
 
 def test_timeout_is_a_model_failure_not_an_infra_error():
-    error = openai.APITimeoutError(request=httpx.Request("POST", "https://openrouter.ai"))
+    error = Completion(error="ReadTimeout", error_kind="timeout")
     result = run(Task("stick"), FakeAct(), FakeClient([reply("gather", "oak_log"), error]), HARNESS)
     assert result.status == "timeout"
     assert len(result.turns) == 1

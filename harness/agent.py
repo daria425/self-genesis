@@ -5,8 +5,8 @@ sim's message goes back as the next user message. This is deliberately not robus
 reply that can't be read as an action ends the run. Making it robust is the
 meta-agent's job.
 
-The sim is only reached through the injected `act` callable, so `harness/` never
-imports `frozen/`.
+The sim and the model are only reached through the injected `act` and `client`
+callables, so `harness/` never imports `frozen/`.
 """
 
 import json
@@ -16,7 +16,6 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal, Protocol
 
-import openai
 import yaml
 from langfuse import observe
 
@@ -33,6 +32,21 @@ class Result(Protocol):
 
 
 Act = Callable[..., Result]  # act("craft", "stick"), act("inventory")
+
+
+class Completion(Protocol):
+    """What `client` returns (frozen.llm.client.Completion), read by attribute only."""
+
+    content: str | None
+    finish_reason: str | None
+    error: str | None
+    error_kind: Literal["timeout", "infra"] | None  # set when the call failed
+
+
+class Chat(Protocol):
+    """The model client: chat(messages, model=..., temperature=..., ...) -> Completion."""
+
+    def __call__(self, messages: list[dict], **params: Any) -> Completion: ...
 
 
 @dataclass(frozen=True)
@@ -88,6 +102,16 @@ def task_message(task: Task) -> str:
     return f"Target: {task.target}\nStarting inventory: {inv}"
 
 
+def request_params(harness: Harness) -> dict[str, Any]:
+    """Everything sent with each call besides the messages. The runner preflights these."""
+    cfg = harness.config
+    return {
+        "model": cfg["model"],
+        "temperature": cfg["temperature"],
+        "response_format": {"type": "json_schema", "json_schema": harness.schema},
+    }
+
+
 def parse(reply: str | None) -> tuple:
     """Model reply -> action tuple, e.g. ("craft", "stick") or ("inventory",).
 
@@ -100,10 +124,10 @@ def parse(reply: str | None) -> tuple:
 
 
 @observe(name="task-agent", as_type="agent")
-def run(task: Task, act: Act, client: openai.OpenAI, harness: Harness | None = None) -> Run:
+def run(task: Task, act: Act, client: Chat, harness: Harness | None = None) -> Run:
     """Play one task until the model says done, the step cap is hit, or something breaks."""
     harness = harness or Harness.load()
-    cfg = harness.config
+    params = request_params(harness)
     messages = [
         {"role": "system", "content": harness.prompt},
         {"role": "user", "content": task_message(task)},
@@ -111,20 +135,13 @@ def run(task: Task, act: Act, client: openai.OpenAI, harness: Harness | None = N
     turns: list[Turn] = []
 
     while True:
-        try:
-            response = client.chat.completions.create(
-                model=cfg["model"],
-                temperature=cfg["temperature"],
-                messages=messages,
-                response_format={"type": "json_schema", "json_schema": harness.schema},
-            )
-        except openai.APITimeoutError as e:  # a stall is the model's failure, not infra
-            return Run("timeout", tuple(turns), f"{type(e).__name__}: {e}")
-        except openai.APIError as e:  # the SDK has already retried transient errors
-            return Run("infra_error", tuple(turns), f"{type(e).__name__}: {e}")
+        completion = client(messages, **params)
+        if completion.error_kind == "timeout":  # a stall is the model's failure, not infra
+            return Run("timeout", tuple(turns), completion.error)
+        if completion.error_kind is not None:  # the client has already retried transient errors
+            return Run("infra_error", tuple(turns), completion.error)
 
-        choice = response.choices[0]
-        reply = choice.message.content
+        reply = completion.content
         try:
             action = parse(reply)
         except (ValueError, KeyError, TypeError) as e:
@@ -132,7 +149,7 @@ def run(task: Task, act: Act, client: openai.OpenAI, harness: Harness | None = N
             return Run(
                 "unparseable",
                 tuple(turns),
-                f"unparseable model output (finish_reason={choice.finish_reason!r}, {e!r}): {reply!r}",
+                f"unparseable model output (finish_reason={completion.finish_reason!r}, {e!r}): {reply!r}",
             )
 
         if action[0] == "done":
@@ -148,21 +165,20 @@ def run(task: Task, act: Act, client: openai.OpenAI, harness: Harness | None = N
 
 
 if __name__ == "__main__":  # dev entrypoint: uv run python -m harness.agent iron_pickaxe
-    import os
     import sys
 
     from dotenv import load_dotenv
     from langfuse import get_client
-    from langfuse.openai import OpenAI
 
     # Dev only: the real runner lives outside harness/, and these imports go with it.
     from frozen.data.recipes import RecipeBook
+    from frozen.llm.client import OpenRouterChat
     from frozen.sim.sim import Sim
 
     load_dotenv()
     logging.basicConfig(level=logging.INFO, format="%(message)s")
     sim = Sim(RecipeBook())
-    llm = OpenAI(base_url="https://openrouter.ai/api/v1", api_key=os.environ["OPENROUTER_API_KEY"])
+    llm = OpenRouterChat()
     target = sys.argv[1] if len(sys.argv) > 1 else "stick"
 
     outcome = run(Task(target), sim.do, llm)

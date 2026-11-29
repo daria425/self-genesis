@@ -9,4 +9,4 @@
 | [0005](0005-splits-and-sandbox-enforcement.md) | Task splits and structural sandbox enforcement | proposed | 2026-11-19 |
 | [0006](0006-keep-the-world-simple.md) | Keep the world simple | accepted | 2026-11-20 |
 | [0007](0007-structured-action-data.md) | Structured action data alongside readable messages | accepted | 2026-11-26 |
-| [0008](0008-own-model-client.md) | Our own model client for OpenRouter | proposed | 2026-11-29 |
+| [0008](0008-own-model-client.md) | Our own model client for OpenRouter | accepted | 2026-11-29 |

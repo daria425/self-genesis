@@ -1,7 +1,7 @@
 # ADR-0008: Our own model client for OpenRouter
 
 **Date**: 2026-11-29
-**Status**: proposed
+**Status**: accepted (client implemented 2026-11-29; response format still open)
 **Deciders**: Daria, Claude
 
 ## Context
@@ -30,6 +30,8 @@ class Chat(Protocol):
 # Completion, structurally (defined in frozen/llm/client.py; the agent only reads fields)
 #   content: str | None
 #   finish_reason: str | None
+#   tool_calls: tuple[dict, ...]            # raw OpenAI-format tool calls, () if none
+#   reasoning: str | None                   # message.reasoning (OpenRouter reasoning tokens)
 #   error: str | None                       # set when the call failed
 #   error_kind: "timeout" | "infra" | None  # how the run should end
 #   provider: str | None                    # who actually served it
@@ -41,7 +43,7 @@ The client returns a `Completion` with `error_kind` set rather than raising, so 
 
 ### Behaviour
 
-1. **Preflight, once per run of the runner, before any episode.** `check_supported(model, params)` calls `GET /api/v1/models/{model}/endpoints`, maps the request parameters to OpenRouter's parameter names, and raises `UnsupportedParameters` naming what's missing. Mapping: `response_format.type == "json_schema"` needs `structured_outputs` and `response_format`; `json_object` needs `response_format`; `temperature`, `max_tokens`, `tools`, `seed` map to themselves. With today's config this fails, which is intended (see Open question).
+1. **Preflight, once per run of the runner, before any episode.** `check_supported(model, params)` calls `GET /api/v1/models/{model}/endpoints`, maps the request parameters to OpenRouter's parameter names, and raises `UnsupportedParameters` naming what's missing. Mapping: `response_format.type == "json_schema"` needs `structured_outputs` and `response_format`; `json_object` needs `response_format`; every other key (`temperature`, `max_tokens`, `seed`, `tools`, `tool_choice`, `reasoning`, ...) maps to itself. `require_parameters` routes to a single endpoint, so one endpoint must support all of them. With today's config this fails, which is intended (see Open question).
 2. **`provider.require_parameters: true` on every request**, set by the client and not overridable. This replaces `StrictRouting`.
 3. **Explicit retry policy.**
    - Retry at most 2 times, with exponential backoff that honours `Retry-After`, on: 429, 502, 503, 504, and connection errors.
@@ -61,7 +63,7 @@ The client returns a `Completion` with `error_kind` set rather than raising, so 
 ### Files
 
 - new `frozen/llm/__init__.py`, `frozen/llm/client.py`: `OpenRouterChat` (callable), `Completion`, `classify`, `check_supported`, `UnsupportedParameters`
-- `harness/agent.py`: `Chat` protocol, call `client(messages, **params)`, map `error_kind`; drop the `openai` import (the dev `__main__` builds `OpenRouterChat`)
+- `harness/agent.py`: `Chat` protocol, `request_params(harness)` (what each call sends; the runner preflights the same dict), call `client(messages, **params)`, map `error_kind`; drop the `openai` import (the dev `__main__` builds `OpenRouterChat`)
 - `frozen/runner/episode.py`: delete `StrictRouting` and `openrouter_client`; build `OpenRouterChat`; run preflight in `run_episode` (later the eval runner does it once per task set)
 - `scripts/try_model.py`: no change beyond what `run_episode` needs
 - `pyproject.toml`: drop `openai` if nothing else uses it
@@ -81,7 +83,7 @@ The client returns a `Completion` with `error_kind` set rather than raising, so 
 
 - Which response format or model to use (see Open question)
 - Moving `status` classification out of `harness/` (the Meta Agent can currently relabel failures). This belongs to the eval runner.
-- Streaming, tool calls, cost budgets
+- Streaming, cost budgets. The client passes `tools`/`tool_choice`/`reasoning` through and returns `tool_calls`/`reasoning`, but the agent doesn't use them yet.
 
 ## Open question (decide before the next live run)
 
