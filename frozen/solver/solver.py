@@ -110,6 +110,9 @@ def _solve_counts(
 ) -> tuple[Counter, int]:
     """Optimal action counts as a Counter of actions, plus the raw cost."""
     items, recipes = relevant(target, book)
+    # Variables are created by iterating `items`. A set's order depends on the hash seed, and
+    # HiGHS breaks ties by variable order, so without sorting the plan can differ per process.
+    items = sorted(items)
     prob = pulp.LpProblem("plan", pulp.LpMinimize)
     names = iter(range(10**9))
 

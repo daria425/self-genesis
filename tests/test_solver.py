@@ -1,6 +1,7 @@
 import pytest
 
 from frozen.data.recipes import RecipeBook
+from frozen.sim.rules import TOOL_RULES
 from frozen.sim.sim import State, apply
 from frozen.solver.solver import Unsolvable, max_tier_needed, solve
 
@@ -54,7 +55,9 @@ def test_item_nothing_can_make_is_unsolvable(book):
 def test_pickaxe_is_not_used_to_mine_its_own_ore(book):
     # regression: the ILP once counted the iron pickaxe being built as the tool for its iron
     actions = solve("iron_pickaxe", {}, book).actions
-    first_iron = next(i for i, a in enumerate(actions) if a[0] == "gather" and "iron_ore" in a[1])
+    # any stone-tier source (iron_ore, raw_iron, deepslate_iron_ore...): the tie is arbitrary
+    first_iron = next(i for i, a in enumerate(actions)
+                      if a[0] == "gather" and TOOL_RULES.get(a[1]) == "stone_pickaxe")
     assert ("craft", "stone_pickaxe") in actions[:first_iron]
 
 
@@ -76,3 +79,21 @@ def test_starting_fuel_counts_as_bootstrap(book):
 )
 def test_max_tier_needed_follows_ingredients(book, item, tier):
     assert max_tier_needed(item, book) == tier
+
+
+def test_plan_is_the_same_under_any_hash_seed():
+    """Set order depends on PYTHONHASHSEED and HiGHS breaks ties by variable order, so an
+    unsorted model gave different plans per process (nether_brick_fence even failed under
+    some seeds). Each seed needs its own process."""
+    import os
+    import subprocess
+    import sys
+
+    code = ("from frozen.data.recipes import RecipeBook; from frozen.solver.solver import solve;"
+            "print(solve('nether_brick_fence', {}, RecipeBook()).actions)")
+    plans = {
+        subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True,
+                       env={**os.environ, "PYTHONHASHSEED": seed}).stdout.splitlines()[-1]
+        for seed in ("0", "1", "2", "3")
+    }
+    assert len(plans) == 1

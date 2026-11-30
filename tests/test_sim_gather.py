@@ -109,3 +109,14 @@ def test_log_records_every_call_in_order_including_failures(book):
     assert [(r.step, r.action, r.ok) for r in sim.log] == [
         (1, "gather", True), (2, "gather", False), (3, "inventory", True),
     ]
+
+
+def test_every_stone_tool_material_needs_a_pickaxe(book):
+    # otherwise a stone pickaxe can be made bare-handed and the wooden tier is skipped
+    # (blackstone did this until it got a tool rule)
+    materials = {o for r in book.recipes_for("stone_pickaxe") for i in r.ingredients
+                 if i.tag == "stone_tool_materials" for o in i.any_of}
+    assert materials
+    for m in sorted(materials):
+        assert not Sim(book).gather(m).ok, m
+        assert Sim(book, {"wooden_pickaxe": 1}).gather(m).ok, m

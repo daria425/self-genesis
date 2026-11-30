@@ -19,6 +19,7 @@ PICKAXE_TIER = {
 TOOL_RULES = {
     "cobblestone": "wooden_pickaxe",
     "cobbled_deepslate": "wooden_pickaxe",
+    "blackstone": "wooden_pickaxe",  # the third stone_tool_material; bare-handed it skipped the wooden tier
     "coal_ore": "wooden_pickaxe",
     "deepslate_coal_ore": "wooden_pickaxe",
     "nether_gold_ore": "wooden_pickaxe",
