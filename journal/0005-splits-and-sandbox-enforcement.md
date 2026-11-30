@@ -1,7 +1,7 @@
 # ADR-0005: Task splits and structural sandbox enforcement
 
 **Date**: 2026-11-19
-**Status**: proposed (logged to revisit; Daria not yet sold on the split design)
+**Status**: accepted (2026-11-30: tasks landed in `frozen/tasks/tasks.json`, 30 train / 19 gate / 11 held_out)
 **Deciders**: Daria, Claude
 
 ## Context

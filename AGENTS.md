@@ -84,7 +84,7 @@ A rough sequence. Each phase gets its own short plan before it starts. After the
 4. **v0 Task Runner:** a bare ReAct harness on OpenRouter over native tool calls (`journal/0009`), traced in Langfuse. Done, except running it in Docker (comes with the agent isolation work).
 5. **Grader:** metrics built from the final inventory and the action log, exported as JSON. No text rendering for now; it gets added only if the Meta Agent struggles with the JSON. Done.
 6. **Episode runner and model client:** `run_episode` solves, plays, grades and pushes scores to the trace; our own OpenRouter client (`journal/0008`). Done.
-7. **Tasks:** targets plus starting inventories, split into buckets (see `journal/0005`).
+7. **Tasks:** targets plus starting inventories, split into buckets (see `journal/0005`). Done; picked once by `scripts/pick_tasks.py` into `frozen/tasks/tasks.json`.
 8. **Eval runner:** runs a harness over a set of tasks and produces the reports.
 9. **v0 Meta Agent:** reads the reports, edits `harness/`, and its changes go through the accept/reject gate.
 10. **Experiments:** compare the levers, then swap only the Meta Agent for a frontier model.
@@ -96,6 +96,7 @@ This is a collaboration, not a hand-the-keys-over build.
 - **Plan mode per phase.** Before starting a phase, propose a short approach (which files, which interfaces, what is deliberately deferred) and wait for a go-ahead. Small decisions _within_ an agreed phase don't need a check-in.
 - **Don't silently re-scope.** If a phase needs something not in this file (a new dependency, a schema change, a reordering), raise it and get agreement before going ahead.
 - **Testing bar is decided per phase**, not fixed upfront. One hard requirement: pure functions are fully unit tested.
+- **Slow tests are manual.** Tests marked `slow` (e.g. solving every task in `frozen/tasks/tasks.json`) are skipped by default. Run `uv run pytest -m slow` after any change to the world (recipes, sim rules) or the solver.
 - **No useless tests** - Tests should be checking for meaningful items, edge cases etc. We do not need to check whether an import works or that a a string is a string
 - **This doc reflects real decisions** made in a planning session, not aspirations. If something here turns out to be wrong once we're building, fix the doc; don't quietly diverge from it.
 - **Overview and major decisions here only.** This doc is a source of truth for the project idea and overall conventions. Use architecture-decision-records skill for plans and decisions made as we build. When needed update this doc if anything major changes following discussion

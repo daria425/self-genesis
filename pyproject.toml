@@ -18,3 +18,5 @@ dev = [
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]
+addopts = "-m 'not slow'"
+markers = ["slow: solves every real task; run by hand after a world or solver change (uv run pytest -m slow)"]

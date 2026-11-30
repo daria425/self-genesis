@@ -1,0 +1,799 @@
+{
+  "seed": 20261130,
+  "swaps": {},
+  "tasks": [
+    {
+      "id": "glowstone",
+      "target": "glowstone",
+      "start": {},
+      "bucket": "train",
+      "tags": [
+        "band:5-9"
+      ]
+    },
+    {
+      "id": "purple_dye",
+      "target": "purple_dye",
+      "start": {},
+      "bucket": "train",
+      "tags": [
+        "band:5-9"
+      ]
+    },
+    {
+      "id": "stripped_warped_hyphae",
+      "target": "stripped_warped_hyphae",
+      "start": {},
+      "bucket": "train",
+      "tags": [
+        "band:5-9"
+      ]
+    },
+    {
+      "id": "bowl",
+      "target": "bowl",
+      "start": {},
+      "bucket": "gate",
+      "tags": [
+        "band:5-9",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "crimson_slab",
+      "target": "crimson_slab",
+      "start": {
+        "crafting_table": 1
+      },
+      "bucket": "train",
+      "tags": [
+        "band:5-9",
+        "table",
+        "tag",
+        "leftover",
+        "start"
+      ]
+    },
+    {
+      "id": "torch",
+      "target": "torch",
+      "start": {},
+      "bucket": "train",
+      "tags": [
+        "band:5-9",
+        "smelt",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "yellow_concrete_slab",
+      "target": "yellow_concrete_slab",
+      "start": {},
+      "bucket": "gate",
+      "tags": [
+        "band:5-9",
+        "table",
+        "tag"
+      ]
+    },
+    {
+      "id": "chest",
+      "target": "chest",
+      "start": {},
+      "bucket": "gate",
+      "tags": [
+        "band:5-9",
+        "table",
+        "tag"
+      ]
+    },
+    {
+      "id": "exposed_copper_grate",
+      "target": "exposed_copper_grate",
+      "start": {
+        "crafting_table": 1
+      },
+      "bucket": "held_out",
+      "tags": [
+        "band:5-9",
+        "table",
+        "leftover",
+        "start"
+      ]
+    },
+    {
+      "id": "jack_o_lantern",
+      "target": "jack_o_lantern",
+      "start": {},
+      "bucket": "train",
+      "tags": [
+        "band:5-9",
+        "smelt",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "mangrove_trapdoor",
+      "target": "mangrove_trapdoor",
+      "start": {},
+      "bucket": "held_out",
+      "tags": [
+        "band:5-9",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "spruce_stairs",
+      "target": "spruce_stairs",
+      "start": {},
+      "bucket": "gate",
+      "tags": [
+        "band:5-9",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "arrow",
+      "target": "arrow",
+      "start": {},
+      "bucket": "held_out",
+      "tags": [
+        "band:5-9",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "fishing_rod",
+      "target": "fishing_rod",
+      "start": {},
+      "bucket": "gate",
+      "tags": [
+        "band:5-9",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "lead",
+      "target": "lead",
+      "start": {
+        "poplar_planks": 4
+      },
+      "bucket": "train",
+      "tags": [
+        "band:5-9",
+        "table",
+        "tag",
+        "leftover",
+        "start"
+      ]
+    },
+    {
+      "id": "mushroom_stew",
+      "target": "mushroom_stew",
+      "start": {},
+      "bucket": "train",
+      "tags": [
+        "band:5-9",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "suspicious_stew",
+      "target": "suspicious_stew",
+      "start": {},
+      "bucket": "train",
+      "tags": [
+        "band:10-19",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "beehive",
+      "target": "beehive",
+      "start": {
+        "crafting_table": 1
+      },
+      "bucket": "gate",
+      "tags": [
+        "band:10-19",
+        "table",
+        "tag",
+        "leftover",
+        "start"
+      ]
+    },
+    {
+      "id": "shulker_box",
+      "target": "shulker_box",
+      "start": {},
+      "bucket": "train",
+      "tags": [
+        "band:10-19",
+        "table",
+        "tag"
+      ]
+    },
+    {
+      "id": "stone_shovel",
+      "target": "stone_shovel",
+      "start": {
+        "stick": 4
+      },
+      "bucket": "train",
+      "tags": [
+        "band:10-19",
+        "pickaxe:wooden",
+        "table",
+        "tag",
+        "leftover",
+        "start"
+      ]
+    },
+    {
+      "id": "campfire",
+      "target": "campfire",
+      "start": {
+        "crafting_table": 1
+      },
+      "bucket": "train",
+      "tags": [
+        "band:10-19",
+        "smelt",
+        "table",
+        "tag",
+        "leftover",
+        "start"
+      ]
+    },
+    {
+      "id": "flower_pot",
+      "target": "flower_pot",
+      "start": {},
+      "bucket": "train",
+      "tags": [
+        "band:10-19",
+        "smelt",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "tinted_glass",
+      "target": "tinted_glass",
+      "start": {},
+      "bucket": "train",
+      "tags": [
+        "band:10-19",
+        "smelt",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "beetroot_soup",
+      "target": "beetroot_soup",
+      "start": {
+        "crafting_table": 1
+      },
+      "bucket": "gate",
+      "tags": [
+        "band:10-19",
+        "table",
+        "tag",
+        "leftover",
+        "start"
+      ]
+    },
+    {
+      "id": "cake",
+      "target": "cake",
+      "start": {
+        "warped_planks": 4
+      },
+      "bucket": "train",
+      "tags": [
+        "band:10-19",
+        "table",
+        "tag",
+        "leftover",
+        "start"
+      ]
+    },
+    {
+      "id": "music_disc_5",
+      "target": "music_disc_5",
+      "start": {},
+      "bucket": "train",
+      "tags": [
+        "band:10-19",
+        "table",
+        "tag"
+      ]
+    },
+    {
+      "id": "packed_ice",
+      "target": "packed_ice",
+      "start": {},
+      "bucket": "gate",
+      "tags": [
+        "band:10-19",
+        "table",
+        "tag"
+      ]
+    },
+    {
+      "id": "painting",
+      "target": "painting",
+      "start": {},
+      "bucket": "gate",
+      "tags": [
+        "band:10-19",
+        "table",
+        "tag"
+      ]
+    },
+    {
+      "id": "glow_item_frame",
+      "target": "glow_item_frame",
+      "start": {},
+      "bucket": "held_out",
+      "tags": [
+        "band:10-19",
+        "table",
+        "tag"
+      ]
+    },
+    {
+      "id": "rabbit_stew",
+      "target": "rabbit_stew",
+      "start": {},
+      "bucket": "held_out",
+      "tags": [
+        "band:10-19",
+        "smelt",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "flint_and_steel",
+      "target": "flint_and_steel",
+      "start": {},
+      "bucket": "gate",
+      "tags": [
+        "band:10-19",
+        "smelt",
+        "pickaxe:stone",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "tripwire_hook",
+      "target": "tripwire_hook",
+      "start": {
+        "stick": 8
+      },
+      "bucket": "held_out",
+      "tags": [
+        "band:10-19",
+        "smelt",
+        "pickaxe:stone",
+        "table",
+        "tag",
+        "leftover",
+        "start"
+      ]
+    },
+    {
+      "id": "beacon",
+      "target": "beacon",
+      "start": {},
+      "bucket": "train",
+      "tags": [
+        "band:20-39",
+        "smelt",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "lantern",
+      "target": "lantern",
+      "start": {
+        "stick": 8
+      },
+      "bucket": "train",
+      "tags": [
+        "band:20-39",
+        "smelt",
+        "pickaxe:stone",
+        "table",
+        "tag",
+        "leftover",
+        "start"
+      ]
+    },
+    {
+      "id": "smoker",
+      "target": "smoker",
+      "start": {},
+      "bucket": "train",
+      "tags": [
+        "band:20-39",
+        "pickaxe:wooden",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "crossbow",
+      "target": "crossbow",
+      "start": {},
+      "bucket": "held_out",
+      "tags": [
+        "band:20-39",
+        "smelt",
+        "pickaxe:stone",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "soul_lantern",
+      "target": "soul_lantern",
+      "start": {},
+      "bucket": "train",
+      "tags": [
+        "band:20-39",
+        "smelt",
+        "pickaxe:stone",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "respawn_anchor",
+      "target": "respawn_anchor",
+      "start": {},
+      "bucket": "train",
+      "tags": [
+        "band:20-39",
+        "table",
+        "tag"
+      ]
+    },
+    {
+      "id": "purpur_stairs",
+      "target": "purpur_stairs",
+      "start": {},
+      "bucket": "gate",
+      "tags": [
+        "band:20-39",
+        "smelt",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "daylight_detector",
+      "target": "daylight_detector",
+      "start": {
+        "glass": 3
+      },
+      "bucket": "gate",
+      "tags": [
+        "band:20-39",
+        "smelt",
+        "pickaxe:wooden",
+        "table",
+        "tag",
+        "leftover",
+        "start"
+      ]
+    },
+    {
+      "id": "gold_block",
+      "target": "gold_block",
+      "start": {
+        "charcoal": 1
+      },
+      "bucket": "held_out",
+      "tags": [
+        "band:20-39",
+        "smelt",
+        "pickaxe:wooden",
+        "table",
+        "tag",
+        "leftover",
+        "start"
+      ]
+    },
+    {
+      "id": "mud_brick_wall",
+      "target": "mud_brick_wall",
+      "start": {},
+      "bucket": "gate",
+      "tags": [
+        "band:20-39",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "compass",
+      "target": "compass",
+      "start": {},
+      "bucket": "train",
+      "tags": [
+        "band:20-39",
+        "smelt",
+        "pickaxe:iron",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "diamond_helmet",
+      "target": "diamond_helmet",
+      "start": {},
+      "bucket": "held_out",
+      "tags": [
+        "band:20-39",
+        "smelt",
+        "pickaxe:iron",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "prismarine_stairs",
+      "target": "prismarine_stairs",
+      "start": {
+        "crafting_table": 1
+      },
+      "bucket": "train",
+      "tags": [
+        "band:20-39",
+        "table",
+        "leftover",
+        "start"
+      ]
+    },
+    {
+      "id": "observer",
+      "target": "observer",
+      "start": {},
+      "bucket": "gate",
+      "tags": [
+        "band:20-39",
+        "smelt",
+        "pickaxe:iron",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "brick_slab",
+      "target": "brick_slab",
+      "start": {},
+      "bucket": "gate",
+      "tags": [
+        "band:20-39",
+        "smelt",
+        "table",
+        "tag"
+      ]
+    },
+    {
+      "id": "light_gray_wool_stairs",
+      "target": "light_gray_wool_stairs",
+      "start": {},
+      "bucket": "train",
+      "tags": [
+        "band:20-39",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "dispenser",
+      "target": "dispenser",
+      "start": {
+        "wooden_pickaxe": 1
+      },
+      "bucket": "gate",
+      "tags": [
+        "band:40-60",
+        "smelt",
+        "pickaxe:iron",
+        "table",
+        "tag",
+        "leftover",
+        "start"
+      ]
+    },
+    {
+      "id": "powered_rail",
+      "target": "powered_rail",
+      "start": {},
+      "bucket": "train",
+      "tags": [
+        "band:40-60",
+        "smelt",
+        "pickaxe:iron",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "lectern",
+      "target": "lectern",
+      "start": {
+        "paper": 9
+      },
+      "bucket": "train",
+      "tags": [
+        "band:40-60",
+        "table",
+        "tag",
+        "leftover",
+        "start"
+      ]
+    },
+    {
+      "id": "polished_diorite_stairs",
+      "target": "polished_diorite_stairs",
+      "start": {},
+      "bucket": "train",
+      "tags": [
+        "band:40-60",
+        "smelt",
+        "pickaxe:wooden",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "target",
+      "target": "target",
+      "start": {},
+      "bucket": "gate",
+      "tags": [
+        "band:40-60",
+        "smelt",
+        "pickaxe:iron",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "hopper_minecart",
+      "target": "hopper_minecart",
+      "start": {},
+      "bucket": "held_out",
+      "tags": [
+        "band:40-60",
+        "smelt",
+        "pickaxe:stone",
+        "table",
+        "tag"
+      ]
+    },
+    {
+      "id": "redstone_block",
+      "target": "redstone_block",
+      "start": {},
+      "bucket": "gate",
+      "tags": [
+        "band:40-60",
+        "smelt",
+        "pickaxe:iron",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "map",
+      "target": "map",
+      "start": {
+        "crafting_table": 1
+      },
+      "bucket": "gate",
+      "tags": [
+        "band:40-60",
+        "smelt",
+        "pickaxe:iron",
+        "table",
+        "tag",
+        "leftover",
+        "start"
+      ]
+    },
+    {
+      "id": "potent_sulfur",
+      "target": "potent_sulfur",
+      "start": {},
+      "bucket": "train",
+      "tags": [
+        "band:40-60",
+        "table",
+        "tag"
+      ]
+    },
+    {
+      "id": "granite_stairs",
+      "target": "granite_stairs",
+      "start": {},
+      "bucket": "train",
+      "tags": [
+        "band:40-60",
+        "smelt",
+        "pickaxe:wooden",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "lodestone",
+      "target": "lodestone",
+      "start": {},
+      "bucket": "held_out",
+      "tags": [
+        "band:40-60",
+        "smelt",
+        "pickaxe:stone",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "yellow_terracotta",
+      "target": "yellow_terracotta",
+      "start": {},
+      "bucket": "train",
+      "tags": [
+        "band:40-60",
+        "smelt",
+        "table",
+        "tag"
+      ]
+    }
+  ]
+}

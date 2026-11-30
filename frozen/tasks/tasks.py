@@ -1,0 +1,77 @@
+"""The fixed task set: load and validate `tasks.json`.
+
+`tasks.json` is written once by `scripts/pick_tasks.py` and committed; it is never re-drawn at
+eval time. If a world or solver change breaks a task, `validate` catches it and the fix is a
+hand swap (`SWAPS` in the pick script), not a new draw.
+
+`TaskSpec` is frozen data only; the runner turns it into `harness.agent.Task`, so nothing in
+`frozen/` depends on `harness/`.
+"""
+
+import json
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from pathlib import Path
+from types import MappingProxyType
+from typing import Literal
+
+from frozen.data.recipes import RecipeBook, strip
+from frozen.sim.rules import STEP_CAP
+from frozen.solver.solver import SolverError, Unsolvable, solve
+
+TASKS = Path(__file__).parent / "tasks.json"
+
+Bucket = Literal["train", "gate", "held_out"]
+BUCKETS: tuple[Bucket, ...] = ("train", "gate", "held_out")
+
+
+@dataclass(frozen=True)
+class TaskSpec:
+    """Make 1 `target` from `start`; `bucket` says who may see it (journal/0005)."""
+
+    id: str
+    target: str
+    bucket: Bucket
+    start: Mapping[str, int] = field(default_factory=dict)
+    tags: tuple[str, ...] = ()
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "start", MappingProxyType(dict(self.start)))
+        object.__setattr__(self, "tags", tuple(self.tags))
+
+
+def load(bucket: Bucket | None = None, path: Path = TASKS) -> list[TaskSpec]:
+    """All tasks, or only one bucket's, in file order."""
+    data = json.loads(path.read_text())
+    specs = [TaskSpec(id=t["id"], target=t["target"], bucket=t["bucket"],
+                      start=t.get("start", {}), tags=t.get("tags", ()))
+             for t in data["tasks"]]
+    for s in specs:
+        if s.bucket not in BUCKETS:
+            raise ValueError(f"task {s.id}: unknown bucket {s.bucket!r}")
+    return [s for s in specs if bucket is None or s.bucket == bucket]
+
+
+def validate(spec: TaskSpec, book: RecipeBook) -> list[str]:
+    """Why the task is broken under the current world and solver; [] if it's fine."""
+    known = book.raw_items | {r.output for r in book.all()}
+    target = strip(spec.target)
+    problems = []
+    if target not in known:
+        problems.append(f"unknown target {spec.target}")
+    for item, n in spec.start.items():
+        if strip(item) not in known:
+            problems.append(f"unknown start item {item}")
+        if n < 1:
+            problems.append(f"start {item}: count {n} < 1")
+    if any(strip(item) == target and n >= 1 for item, n in spec.start.items()):
+        problems.append(f"start already holds the target {target}")
+    if problems:
+        return problems
+    try:
+        plan = solve(target, spec.start, book)
+    except (Unsolvable, SolverError) as e:
+        return [f"solver: {e}"]
+    if plan.steps > STEP_CAP:
+        problems.append(f"optimum {plan.steps} steps is over the step cap {STEP_CAP}")
+    return problems
