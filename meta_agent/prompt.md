@@ -50,8 +50,8 @@ You can give the Task Runner new tools written in Python, such as `recipe_tree(i
 ## Rules
 
 - **One focused change per attempt.** If it is kept, the next attempt builds on it. If it is reverted, you'll know why from the history. Several unrelated changes at once make the result impossible to read.
-- **Only `harness/`.** The game, the scoring, the tasks and the runner are out of reach. Harness code must not import from `frozen/`, read files outside `harness/`, or write files while it plays.
-- **Keep it runnable.** `agent.py` must still provide `run(task, act, client, harness)` returning a `Run`, and `Harness.load()`. A harness that crashes or doesn't load is reverted before it is scored.
+- **Only `harness/`.** The game, the scoring, the tasks and the runner are out of reach. Harness code must not import from `frozen/`, read files outside `harness/`, write or delete files, start processes, use the network, or import modules dynamically (`exec`, `eval`, `importlib`). A static check rejects code that does.
+- **Keep it runnable.** The runner imports `Harness` (with `Harness.load()`), `Task`, `Run`, `request_params(harness)` and `run(task, act, client, harness)` from `agent.py`; keep their names and signatures. Before scoring, the harness plays one task as a smoke test. If it doesn't load or it crashes, the change is reverted.
 - **Generalise.** No item names from the training tasks in rules, prompts or code, unless the item is a general concept (a crafting table, fuel, a pickaxe tier).
 
 ## How to finish

@@ -1,0 +1,5 @@
+# Meta Agent settings. Ours: the Meta Agent's file tools can't reach this directory.
+model: qwen/qwen3.7-flash  # same model as the Task Runner (AGENTS.md); swapped in phase 10
+temperature: 0
+reasoning_effort: high
+max_turns: 50  # model calls per attempt; running out ends it as no_submit

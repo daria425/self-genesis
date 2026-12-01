@@ -9,6 +9,7 @@ rendered by `frozen.runner.digest` into what the Meta Agent reads. Results are w
 `runs/<run_id>/<bucket>.json`.
 """
 
+import hashlib
 import json
 import logging
 from collections import Counter, defaultdict
@@ -29,8 +30,22 @@ from harness.agent import Harness, Task, request_params
 
 log = logging.getLogger(__name__)
 
-RUNS = Path(__file__).resolve().parents[2] / "runs"
+ROOT = Path(__file__).resolve().parents[2]
+RUNS = ROOT / "runs"
+HARNESS_DIR = ROOT / "harness"
 WORKERS = 4
+
+
+def harness_hash(root: Path = HARNESS_DIR) -> str:
+    """Content hash of every file under `root` (paths and bytes), caches ignored.
+
+    Identifies a harness version whether or not it's committed, so a baseline eval can be
+    reused for the same harness.
+    """
+    h = hashlib.sha256()
+    for path in sorted(p for p in root.rglob("*") if p.is_file() and "__pycache__" not in p.parts):
+        h.update(str(path.relative_to(root)).encode() + b"\0" + path.read_bytes() + b"\0")
+    return h.hexdigest()[:16]
 
 
 def _round(x: float | None) -> float | None:
@@ -78,10 +93,10 @@ def summarize(results: Sequence[dict[str, Any]]) -> dict[str, Any]:
 
 
 def _one(spec: TaskSpec, harness: Harness, client: OpenRouterChat, book: RecipeBook,
-         run_id: str, model: str) -> dict[str, Any]:
+         session_id: str, tags: Sequence[str], model: str) -> dict[str, Any]:
     out: dict[str, Any] = {"id": spec.id, "tags": list(spec.tags)}
     try:
-        with propagate_attributes(session_id=run_id, tags=[spec.bucket],
+        with propagate_attributes(session_id=session_id, tags=[spec.bucket, *tags],
                                   metadata={"task_id": spec.id, "bucket": spec.bucket}):
             ep = run_episode(Task(spec.target, dict(spec.start)), harness, client, book,
                              preflight=False, model=model)
@@ -101,8 +116,15 @@ def run_eval(
     run_id: str | None = None,
     out_dir: Path = RUNS,
     model: str = TASK_RUNNER_MODEL,
+    session_id: str | None = None,
+    tags: Sequence[str] = (),
 ) -> dict[str, Any]:
-    """Run every task in `bucket`; write and return `{run_id, bucket, model, summary, results}`."""
+    """Run every task in `bucket`; write and return
+    `{run_id, bucket, model, harness_hash, session_id, summary, results}`.
+
+    The Langfuse session defaults to the run id; the improvement loop passes its own so an
+    iteration's evals sit together.
+    """
     harness = harness or Harness.load()
     client = client or OpenRouterChat()
     book = book or RecipeBook()
@@ -110,15 +132,19 @@ def run_eval(
     book.all(), book.get("stick"), book.smelting_for("iron_ore"), book.raw_items
     client.check_supported({**request_params(harness), "model": model})
     run_id = run_id or datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
+    session_id = session_id or run_id
+    version = harness_hash()
     specs = load(bucket)
     log.info("eval %s: %d %s tasks, model %s, %d workers",
              run_id, len(specs), bucket, model, workers)
 
     with ThreadPoolExecutor(workers) as pool:
-        results = list(pool.map(lambda s: _one(s, harness, client, book, run_id, model), specs))
+        results = list(pool.map(
+            lambda s: _one(s, harness, client, book, session_id, tags, model), specs))
     get_client().flush()
 
-    out = {"run_id": run_id, "bucket": bucket, "model": model,
+    out = {"run_id": run_id, "bucket": bucket, "model": model, "harness_hash": version,
+           "session_id": session_id,
            "summary": summarize(results), "results": results}
     path = out_dir / run_id / f"{bucket}.json"
     path.parent.mkdir(parents=True, exist_ok=True)

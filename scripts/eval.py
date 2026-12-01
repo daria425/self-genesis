@@ -3,7 +3,9 @@
     uv run python scripts/eval.py train
     uv run python scripts/eval.py gate --workers 2 --model anthropic/claude-sonnet-5.5
 
-Writes runs/<run_id>/<bucket>.json; traces share the run id as their Langfuse session.
+Writes runs/<run_id>/<bucket>.json; traces share the run id as their Langfuse session
+unless `--session` is given. The improvement loop calls this in a subprocess, so the
+harness is imported fresh after the Meta Agent edits it.
 """
 
 import argparse
@@ -31,6 +33,9 @@ def main() -> None:
     parser.add_argument("--workers", type=int, default=WORKERS)
     parser.add_argument("--model", default=TASK_RUNNER_MODEL,
                         help="OpenRouter model id (dev override of the pinned Task Runner model)")
+    parser.add_argument("--run-id", help="default: a UTC timestamp")
+    parser.add_argument("--session", help="Langfuse session id (default: the run id)")
+    parser.add_argument("--tag", action="append", default=[], help="extra Langfuse tag; repeatable")
     args = parser.parse_args()
 
     load_dotenv(ROOT / ".env")
@@ -39,7 +44,8 @@ def main() -> None:
         logging.getLogger(name).setLevel(logging.INFO)
 
     harness = Harness.load()
-    out = run_eval(args.bucket, harness, workers=args.workers, model=args.model)
+    out = run_eval(args.bucket, harness, workers=args.workers, model=args.model,
+                   run_id=args.run_id, session_id=args.session, tags=args.tag)
     log.info("\n%s", json.dumps(out["summary"], indent=2))
 
 
