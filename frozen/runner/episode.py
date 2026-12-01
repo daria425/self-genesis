@@ -6,6 +6,9 @@ timed, routed, graded or scored:
   and a preflight that the model supports the harness's request parameters
 - the Langfuse `episode` span that wraps the run, and the scores pushed to it
 - the solver and grader
+- the run's `status`: decided here from what the client and sim saw (`verdict`), not taken
+  from the harness, because `infra_error` runs are left out of scoring and a harness that
+  could label its own failures `infra_error` would be editing what scores it
 
 The eval runner (Phase 7) loops this over a task set.
 """
@@ -27,9 +30,48 @@ from harness.agent import Harness, Run, Task, request_params, run
 log = logging.getLogger(__name__)
 
 
+# Statuses the harness may report that need no evidence: they don't change scoring.
+SELF_REPORTED = frozenset({"done", "unparseable"})
+
+
+def verdict(harness_status: str, last_error_kind: str | None, refused: bool) -> str:
+    """The run's status from evidence, not from the harness's label.
+
+    `last_error_kind` is the frozen client's `error_kind` on the run's last model call;
+    `refused` is whether the sim refused an action at the step cap. Pure.
+    - the last call failed: `infra_error` or `timeout`, whatever the harness says
+    - the sim refused an action at the cap: `step_cap`
+    - otherwise the harness's own `done` / `unparseable` is kept; any other label it claims
+      (`infra_error`, `timeout`, `step_cap` without evidence, or something unknown) becomes
+      `stopped`: the harness ended the run for a reason the runner can't confirm
+    """
+    if last_error_kind == "infra":
+        return "infra_error"
+    if last_error_kind == "timeout":
+        return "timeout"
+    if refused:
+        return "step_cap"
+    return harness_status if harness_status in SELF_REPORTED else "stopped"
+
+
+class _Watched:
+    """Passes calls through to the frozen client and keeps the last Completion."""
+
+    def __init__(self, client: OpenRouterChat):
+        self.client = client
+        self.last: Any = None
+
+    def __call__(self, messages: list[dict], **params: Any) -> Any:
+        self.last = self.client(messages, **params)
+        return self.last
+
+
 @dataclass(frozen=True)
 class Episode:
-    """What came of one task: the Task Runner's own Run, the Grade, and the JSON report."""
+    """What came of one task: the Task Runner's own Run, the Grade, and the JSON report.
+
+    `grade.status` is the runner's verdict; `run.status` is what the harness claimed.
+    """
 
     run: Run
     grade: Grade
@@ -58,17 +100,20 @@ def run_episode(
     harness: Harness | None = None,
     client: OpenRouterChat | None = None,
     book: RecipeBook | None = None,
+    preflight: bool = True,
 ) -> Episode:
     """Preflight, solve, play, grade, score.
 
     Preflight and solver run first, so a bad config or an unsolvable task costs nothing.
     `client.check_supported` raises UnsupportedParameters; that's a config error, not an
-    episode result. (The eval runner will preflight once per task set instead.)
+    episode result. The eval runner preflights once per task set and passes
+    `preflight=False`.
     """
     book = book or RecipeBook()
     harness = harness or Harness.load()
     client = client or OpenRouterChat()
-    client.check_supported(request_params(harness))
+    if preflight:
+        client.check_supported(request_params(harness))
     plan = solve(task.target, task.start, book)
 
     langfuse = get_client()
@@ -77,9 +122,17 @@ def run_episode(
                                "model": harness.config.get("model")},
     ) as span:
         sim = Sim(book, task.start)
-        outcome = run(task, sim.do, client, harness)
-        g = grade(task.target, sim.log, sim.state.inv, plan, outcome.status, outcome.error)
-        report = to_dict(g, sim.log)
+        watched = _Watched(client)
+        outcome = run(task, sim.do, watched, harness)
+        last = watched.last
+        status = verdict(outcome.status, getattr(last, "error_kind", None),
+                         any(r.step == 0 for r in sim.log))
+        error = last.error if status in ("infra_error", "timeout") else outcome.error
+        if status != outcome.status:
+            log.warning("episode %s: harness said %s, runner says %s",
+                        task.target, outcome.status, status)
+        g = grade(task.target, sim.log, sim.state.inv, plan, status, error)
+        report = {**to_dict(g, sim.log), "harness_status": outcome.status}
         span.update(output=report)
         for s in scores(g):
             langfuse.score_current_trace(**s)

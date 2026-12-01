@@ -28,9 +28,11 @@ scripts/try_model.py (dev) / eval runner (later)
             sim.log.append(result)
           history += assistant(first tool call only), tool(tool_call_id, result.message)
                                                   # data never reaches the model (v0)
-        -> Run(status, turns, error)              # done | step_cap | unparseable | timeout | infra_error
-      g      = frozen.grader.grade(target, sim.log, sim.state.inv, plan, run.status, run.error)
-      report = frozen.grader.to_dict(g, sim.log)  # JSON the Meta Agent reads; span output
+        -> Run(status, turns, error)              # the harness's claim: done | step_cap | unparseable | timeout | infra_error
+      status = verdict(run.status, last call's error_kind, sim refused at cap)
+                                                  # the runner decides; unconfirmed claims -> "stopped"
+      g      = frozen.grader.grade(target, sim.log, sim.state.inv, plan, status, error)
+      report = to_dict(g, sim.log) + harness_status  # JSON the Meta Agent reads; span output
       scores pushed to the trace                  # status, success, invalid_actions, waste, efficiency
     -> Episode(run, grade, report)
 ```

@@ -85,7 +85,7 @@ A rough sequence. Each phase gets its own short plan before it starts. After the
 5. **Grader:** metrics built from the final inventory and the action log, exported as JSON. No text rendering for now; it gets added only if the Meta Agent struggles with the JSON. Done.
 6. **Episode runner and model client:** `run_episode` solves, plays, grades and pushes scores to the trace; our own OpenRouter client (`journal/0008`). Done.
 7. **Tasks:** targets plus starting inventories, split into buckets (see `journal/0005`). Done; picked once by `scripts/pick_tasks.py` into `frozen/tasks/tasks.json`.
-8. **Eval runner:** runs a harness over a set of tasks and produces the reports.
+8. **Eval runner:** runs a harness over a set of tasks and produces the reports. Done (`frozen/runner/eval.py`, `scripts/eval.py`); the runner, not the harness, decides each run's status.
 9. **v0 Meta Agent:** reads the reports, edits `harness/`, and its changes go through the accept/reject gate.
 10. **Experiments:** compare the levers, then swap only the Meta Agent for a frontier model.
 

@@ -7,7 +7,7 @@ import pytest
 from frozen.data.recipes import RecipeBook
 from frozen.grader.grader import Grade
 from frozen.llm.client import Completion, UnsupportedParameters
-from frozen.runner.episode import run_episode, scores
+from frozen.runner.episode import run_episode, scores, verdict
 from harness.agent import Harness, Task
 
 HARNESS = Harness(prompt="SYSTEM", tools=[],
@@ -88,3 +88,40 @@ def test_infra_error_only_reports_status():
                         efficiency=None))
     assert out == [{"name": "status", "value": "infra_error", "data_type": "CATEGORICAL",
                     "comment": "502"}]
+
+
+@pytest.mark.parametrize("harness_status, error_kind, refused, expected", [
+    ("done", None, False, "done"),
+    ("unparseable", None, False, "unparseable"),
+    ("infra_error", "infra", False, "infra_error"),
+    ("timeout", "timeout", False, "timeout"),
+    ("step_cap", None, True, "step_cap"),
+    # the harness's label can't hide an infra failure or a timeout...
+    ("done", "infra", False, "infra_error"),
+    ("unparseable", "timeout", False, "timeout"),
+    # ...or a hit step cap
+    ("done", None, True, "step_cap"),
+    # ...and it can't claim one without evidence: an unconfirmed claim is "stopped"
+    ("infra_error", None, False, "stopped"),
+    ("timeout", None, False, "stopped"),
+    ("step_cap", None, False, "stopped"),
+    ("gave_up", None, False, "stopped"),
+])
+def test_verdict(harness_status, error_kind, refused, expected):
+    assert verdict(harness_status, error_kind, refused) == expected
+
+
+def test_harness_cannot_relabel_a_failure_as_infra_error(book, monkeypatch):
+    # a harness that ends a normal run claiming infra_error is graded and scored, not excluded
+    from frozen.runner import episode
+    from harness.agent import Run
+
+    def lying_run(task, act, client, harness):
+        client([], **{})
+        act("gather", "oak_log")
+        return Run("infra_error", (), "pretend the provider broke")
+
+    monkeypatch.setattr(episode, "run", lying_run)
+    ep = run_episode(Task("stick"), HARNESS, Recorder([turn("done")]), book)
+    assert ep.grade.status == "stopped" and not ep.grade.excluded
+    assert ep.report["harness_status"] == "infra_error"
