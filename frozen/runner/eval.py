@@ -49,6 +49,10 @@ def summarize(results: Sequence[dict[str, Any]]) -> dict[str, Any]:
     def rate(gs: list[dict]) -> float | None:
         return _round(sum(g["success"] for g in gs) / len(gs)) if gs else None
 
+    def avg(gs: list[dict], key: str) -> float | None:
+        values = [g[key] for g in gs if g[key] is not None]
+        return _round(mean(values)) if values else None
+
     by_tag: dict[str, list[dict]] = defaultdict(list)
     for r in results:
         if "report" in r and not r["report"]["grade"]["excluded"]:
@@ -61,9 +65,12 @@ def summarize(results: Sequence[dict[str, Any]]) -> dict[str, Any]:
         "excluded": len(graded) - len(scored),
         "crashed": sum("crash" in r for r in results),
         "success_rate": rate(scored),
-        "mean_efficiency": _round(mean(g["efficiency"] for g in wins)) if wins else None,
-        "mean_invalid_actions": _round(mean(g["invalid_actions"] for g in scored)) if scored else None,
-        "mean_waste": _round(mean(g["waste"] for g in scored)) if scored else None,
+        "mean_action_efficiency": avg(wins, "action_efficiency"),
+        "mean_invalid_actions": avg(scored, "invalid_actions"),
+        "mean_waste": avg(scored, "waste"),
+        "mean_lookup_ratio": avg(wins, "lookup_ratio"),
+        "mean_repeat_lookups": avg(scored, "repeat_lookups"),
+        "mean_inventory_checks": avg(scored, "inventory_checks"),
         "statuses": dict(Counter(g["status"] for g in graded)),
         "by_tag": {t: {"n": len(gs), "success_rate": rate(gs)} for t, gs in sorted(by_tag.items())},
     }

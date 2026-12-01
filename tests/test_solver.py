@@ -3,7 +3,7 @@ import pytest
 from frozen.data.recipes import RecipeBook
 from frozen.sim.rules import TOOL_RULES
 from frozen.sim.sim import State, apply
-from frozen.solver.solver import Unsolvable, max_tier_needed, solve
+from frozen.solver.solver import Unsolvable, lookups_for, max_tier_needed, solve
 
 
 @pytest.fixture(scope="module")
@@ -97,3 +97,14 @@ def test_plan_is_the_same_under_any_hash_seed():
         for seed in ("0", "1", "2", "3")
     }
     assert len(plans) == 1
+
+
+def test_lookups_are_each_crafted_or_smelted_item_once_in_order_of_first_use(book):
+    actions = (("gather", "oak_log"), ("craft", "oak_planks"), ("craft", "oak_planks"),
+               ("craft", "stick"), ("smelt", "raw_iron"), ("craft", "stick"))
+    assert lookups_for(actions, book) == ("oak_planks", "stick", "iron_ingot")
+
+
+def test_solved_plan_carries_its_lookups(book):
+    plan = solve("stick", {}, book)
+    assert plan.lookups == lookups_for(plan.actions, book) and "stick" in plan.lookups

@@ -14,10 +14,17 @@ The meta-agent improves the harness based on evaluation results. A bare score te
 - **Splits:** see ADR-0005 (proposed).
 - **Metrics:**
   - Success: pass/fail, true if the target is in the final inventory.
-  - Steps compared with the solver's optimum.
+  - Steps compared with the solver's optimum (world actions only since 2026-12-01, see below).
   - Waste: raw items gathered beyond the optimum.
   - The number of invalid actions.
 - ~~**Text report:** the full action trace (each action, its result and its specific failure reason) plus a short written summary. The meta-agent reads this alongside the numbers.~~
+- **Revised 2026-12-01: lookups scored apart from plan quality.** The solver's optimum has only world actions, but an agent that knows no recipes has to call `get_recipe`, so the old `efficiency` (optimal steps / all steps) couldn't reach 1.0 and its ceiling depended on the task (glowstone: 5/6 at best). In the first train run about half the steps over the optimum were `get_recipe` (169) or `inventory` (130) calls. Now:
+  - `action_efficiency` = optimal steps / `action_steps` (`gather`/`craft`/`smelt`, failed ones included). Replaces `efficiency`.
+  - `recipe_lookups` against `reference_lookups` = `len(plan.lookups)`, one per distinct item the plan crafts or smelts (items, not recipe ids, because `get_recipe(item)` returns every recipe for the item). `lookup_ratio` = their quotient, successes only. A reference, not a minimum: a recipe memory can take it below 1.0, which is a lever the Meta Agent can find.
+  - `repeat_lookups` (same item looked up again) and `inventory_checks` (reference 0: the start is in the first message).
+  - Lookups still cost a step and count towards the step cap (ADR-0002 unchanged), and failed lookups are still invalid actions.
+  - Summary: `mean_action_efficiency`, `mean_lookup_ratio` (successes), `mean_repeat_lookups`, `mean_inventory_checks` (scored runs). `plans.md` marks each reference lookup where it is first needed.
+  - Alternative rejected: make lookups free. Simpler, but it hides lookup cost, and cutting lookups with memory is exactly the kind of improvement we want to see.
 - **Revised 2026-11-26:** no text report. The grader exports the metrics and the full action log (each action, its result and its specific failure reason) as JSON via `to_dict`, and the Meta Agent reads that. Text rendering gets added only if the Meta Agent struggles with the JSON.
 
 ## Alternatives Considered

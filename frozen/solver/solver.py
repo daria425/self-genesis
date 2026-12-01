@@ -44,6 +44,10 @@ class Plan:
     actions: tuple[Action, ...]
     raw_cost: int  # raw items gathered
     steps: int  # number of actions (info actions excluded; the optimum needs none)
+    # Items whose recipe an agent that knows none must look up, in order of first use:
+    # each item the plan crafts or smelts, once. A reference for `get_recipe` calls, not a
+    # hard minimum (an agent with a recipe memory can beat it).
+    lookups: tuple[str, ...] = ()
 
 
 # --- 1. prune ----------------------------------------------------------------------
@@ -266,7 +270,18 @@ def solve(target: str, start: Mapping[str, int] | None, book: RecipeBook) -> Pla
         raise Unsolvable(f"{target}: no recipe makes it and it can't be gathered")
     counts, raw_cost = _solve_counts(target, start, book)
     actions = tuple(order(counts, start, target, book))
-    return Plan(target, actions, raw_cost, len(actions))
+    return Plan(target, actions, raw_cost, len(actions), lookups_for(actions, book))
+
+
+def lookups_for(actions: tuple[Action, ...], book: RecipeBook) -> tuple[str, ...]:
+    """Every item the actions craft or smelt, once each, in order of first use. Pure."""
+    made: dict[str, None] = {}
+    for name, arg in actions:
+        if name == "craft":
+            made[book.get(arg).output] = None
+        elif name == "smelt":
+            made[book.smelting_for(arg).output] = None
+    return tuple(made)
 
 
 if __name__ == "__main__":  # uv run python -m frozen.solver.solver iron_pickaxe

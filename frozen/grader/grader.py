@@ -20,6 +20,8 @@ from frozen.solver.solver import Plan
 
 log = logging.getLogger(__name__)
 
+WORLD_ACTIONS = frozenset({"gather", "craft", "smelt"})  # the rest are lookups
+
 
 @dataclass(frozen=True)
 class Grade:
@@ -27,9 +29,15 @@ class Grade:
 
     target: str
     success: bool  # target is in the final inventory
-    steps: int  # steps used (refused actions cost none)
+    steps: int  # every call that cost a step, lookups included (refused actions cost none)
+    action_steps: int  # gather / craft / smelt calls that cost a step, failed ones included
     optimal_steps: int
-    efficiency: float | None  # optimal_steps / steps; None if the run failed
+    action_efficiency: float | None  # optimal_steps / action_steps; None if the run failed
+    recipe_lookups: int  # get_recipe calls that cost a step
+    reference_lookups: int  # items the plan crafts or smelts: what a cold-start agent looks up
+    lookup_ratio: float | None  # recipe_lookups / reference_lookups; None if the run failed
+    repeat_lookups: int  # get_recipe calls for an item already looked up this run
+    inventory_checks: int  # inventory calls that cost a step (the start is in the first message)
     raw_gathered: int
     optimal_raw: int
     waste: int  # raw gathered beyond the optimum, never below 0
@@ -50,15 +58,24 @@ def grade(
 ) -> Grade:
     """Score one run. Pure: same inputs, same Grade."""
     success = final_inv.get(target, 0) >= 1
-    steps = sum(1 for r in log if r.step > 0)
+    spent = [r for r in log if r.step > 0]
+    action_steps = sum(1 for r in spent if r.action in WORLD_ACTIONS)
+    looked_up = [r.args for r in spent if r.action == "get_recipe"]
+    reference = len(plan.lookups)
     raw_gathered = sum(1 for r in log if r.action == "gather" and r.ok)
-    efficiency = plan.steps / steps if success else None  # tasks never start with the target
+    # tasks never start with the target, so a success always has action_steps >= 1
     return Grade(
         target=target,
         success=success,
-        steps=steps,
+        steps=len(spent),
+        action_steps=action_steps,
         optimal_steps=plan.steps,
-        efficiency=efficiency,
+        action_efficiency=plan.steps / action_steps if success else None,
+        recipe_lookups=len(looked_up),
+        reference_lookups=reference,
+        lookup_ratio=len(looked_up) / reference if success and reference else None,
+        repeat_lookups=len(looked_up) - len(set(looked_up)),
+        inventory_checks=sum(1 for r in spent if r.action == "inventory"),
         raw_gathered=raw_gathered,
         optimal_raw=plan.raw_cost,
         waste=max(0, raw_gathered - plan.raw_cost),

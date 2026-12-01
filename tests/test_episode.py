@@ -51,7 +51,7 @@ def test_episode_grades_what_happened_in_the_sim(book):
     client = Recorder(replies)
     ep = run_episode(Task("stick"), HARNESS, client, book)
     assert ep.run.status == "done"
-    assert ep.grade.success and ep.grade.efficiency == 1.0
+    assert ep.grade.success and ep.grade.action_efficiency == 1.0
     assert ep.report["grade"]["steps"] == 3 and len(ep.report["log"]) == 3
     assert client.checked == [client.calls[0]]  # preflight sees exactly what each call sends
 
@@ -64,7 +64,9 @@ def test_unsupported_config_fails_before_any_model_call(book):
 
 
 def _grade(**over):
-    base = dict(target="stick", success=True, steps=4, optimal_steps=3, efficiency=0.75,
+    base = dict(target="stick", success=True, steps=6, action_steps=4, optimal_steps=3,
+                action_efficiency=0.75, recipe_lookups=1, reference_lookups=2,
+                lookup_ratio=0.5, repeat_lookups=0, inventory_checks=1,
                 raw_gathered=1, optimal_raw=1, waste=0, invalid_actions=1,
                 failures=("craft stick failed: missing",), status="done", error=None,
                 excluded=False)
@@ -73,19 +75,23 @@ def _grade(**over):
 
 def test_scores_for_a_success_include_efficiency_and_failures_in_the_comment():
     by_name = {s["name"]: s for s in scores(_grade())}
-    assert set(by_name) == {"status", "success", "invalid_actions", "waste", "efficiency"}
+    assert set(by_name) == {"status", "success", "invalid_actions", "waste", "recipe_lookups",
+                            "inventory_checks", "action_efficiency", "lookup_ratio"}
     assert by_name["success"]["comment"] == "craft stick failed: missing"
-    assert by_name["efficiency"]["value"] == 0.75
+    assert by_name["action_efficiency"]["value"] == 0.75
+    assert by_name["lookup_ratio"]["value"] == 0.5
 
 
-def test_failed_run_has_no_efficiency_score():
-    names = {s["name"] for s in scores(_grade(success=False, efficiency=None))}
-    assert "efficiency" not in names and "success" in names
+def test_failed_run_has_no_efficiency_or_lookup_ratio_score():
+    names = {s["name"] for s in scores(_grade(success=False, action_efficiency=None,
+                                              lookup_ratio=None))}
+    assert "action_efficiency" not in names and "lookup_ratio" not in names
+    assert {"success", "recipe_lookups"} <= names
 
 
 def test_infra_error_only_reports_status():
     out = scores(_grade(status="infra_error", error="502", excluded=True, success=False,
-                        efficiency=None))
+                        action_efficiency=None, lookup_ratio=None))
     assert out == [{"name": "status", "value": "infra_error", "data_type": "CATEGORICAL",
                     "comment": "502"}]
 

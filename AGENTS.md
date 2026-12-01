@@ -25,7 +25,8 @@ The grader is code-based. It reads the **final inventory**, never the agent's te
 | Metric          | Meaning                                                                                                |
 | --------------- | ------------------------------------------------------------------------------------------------------ |
 | Success         | Target item is in the inventory                                                                        |
-| Efficiency      | Steps taken vs. the optimal plan                                                                       |
+| Action efficiency | Optimal steps vs. world actions taken (`gather`/`craft`/`smelt`); lookups left out                   |
+| Lookups         | `get_recipe` calls vs. one per item the plan crafts or smelts; repeats and `inventory` calls counted   |
 | Waste           | Raw resources consumed beyond the minimum                                                              |
 | Invalid actions | Number of failed actions                                                                               |
 | Failure reasons | Specific messages, e.g. `craft iron_pickaxe failed: missing 1 stick`, `smelt iron_ore failed: no fuel` |
@@ -64,7 +65,7 @@ harness/          ← Meta Agent CAN edit (this is "the agent")
 frozen/           ← read-only, lives outside the sandbox
   sim/            # inventory, craft rules
   grader/         # scoring + failure reasons (code-based)
-  solver/         # optimal plan, used for the efficiency score
+  solver/         # optimal plan, used for action efficiency and the lookup reference
   tasks/          # dev / selection / test splits
 ```
 

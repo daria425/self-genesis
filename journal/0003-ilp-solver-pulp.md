@@ -15,7 +15,7 @@ The grader needs the optimal plan for each task to score efficiency and waste. I
 - **Constraints:** the inventory balance must reach the target from the starting inventory. Tool and crafting-table requirements must hold. Fuel must cover every smelt.
 - **Objective:** lexicographic. First minimise raw cost (total raw items gathered), then minimise action steps, then (added 2026-11-29) minimise the number of distinct items made or gathered. The third step never changes raw cost or steps; it makes plans stick to one wood type where they can.
 - **Known gap (2026-11-29):** the ILP chooses freely which item fills an "any of" slot and which fuel burns, but the sim decides by fixed priority (`any_of` order; coal before planks). A plan that is optimal on counts can then fail to replay, which raises `SolverError`. The task survey found about 65 of 1058 items like this. The kinds: mixed plank types, fuel priority, fuel bootstrap (a log smelted into charcoal before any fuel exists), and self-copying recipes (armor trim templates). Such items are simply not used as tasks. Exact fixes (a backtracking `order()` plus no-good cuts, or modelling the sim's priority in the ILP) were judged not worth the debugging for now.
-- **Info actions** (`get_recipe`, `inventory`) aren't part of the optimum, so every lookup the agent does costs it efficiency.
+- **Info actions** (`get_recipe`, `inventory`) aren't part of the optimum. ~~so every lookup the agent does costs it efficiency.~~ **Revised 2026-12-01:** lookups are scored separately (ADR-0004); the plan carries `lookups`, the items a cold-start agent has to look up.
 
 ## Alternatives Considered
 

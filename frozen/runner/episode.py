@@ -89,9 +89,14 @@ def scores(g: Grade) -> list[dict[str, Any]]:
          "comment": "\n".join(g.failures) or None},
         {"name": "invalid_actions", "value": float(g.invalid_actions), "data_type": "NUMERIC"},
         {"name": "waste", "value": float(g.waste), "data_type": "NUMERIC"},
+        {"name": "recipe_lookups", "value": float(g.recipe_lookups), "data_type": "NUMERIC"},
+        {"name": "inventory_checks", "value": float(g.inventory_checks), "data_type": "NUMERIC"},
     ]
-    if g.efficiency is not None:
-        out.append({"name": "efficiency", "value": g.efficiency, "data_type": "NUMERIC"})
+    if g.action_efficiency is not None:
+        out.append({"name": "action_efficiency", "value": g.action_efficiency,
+                    "data_type": "NUMERIC"})
+    if g.lookup_ratio is not None:
+        out.append({"name": "lookup_ratio", "value": g.lookup_ratio, "data_type": "NUMERIC"})
     return out
 
 
