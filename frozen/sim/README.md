@@ -32,7 +32,9 @@ scripts/try_model.py (dev) / eval runner (later)
       status = verdict(run.status, last call's error_kind, sim refused at cap)
                                                   # the runner decides; unconfirmed claims -> "stopped"
       g      = frozen.grader.grade(target, sim.log, sim.state.inv, plan, status, error)
-      report = to_dict(g, sim.log) + harness_status  # JSON the Meta Agent reads; span output
+      report = to_dict(g, sim.log) + harness_status + model_calls
+                                                  # model_calls: reasoning/content of every call,
+                                                  # recorded by the runner's client wrapper
       scores pushed to the trace                  # status, success, invalid_actions, waste, recipe_lookups,
                                                   # inventory_checks, action_efficiency, lookup_ratio
     -> Episode(run, grade, report)

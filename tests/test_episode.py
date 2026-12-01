@@ -31,8 +31,9 @@ class Recorder:
     def __call__(self, messages, **params):
         self.calls.append(params)
         name, args = self.replies.pop(0)
-        return Completion(finish_reason="tool_calls", tool_calls=(
-            {"id": "c", "type": "function", "function": {"name": name, "arguments": json.dumps(args)}},))
+        return Completion(finish_reason="tool_calls", reasoning=f"thinking about {name}",
+                          tool_calls=({"id": "c", "type": "function",
+                                       "function": {"name": name, "arguments": json.dumps(args)}},))
 
 
 def turn(action, arg=None):
@@ -54,6 +55,15 @@ def test_episode_grades_what_happened_in_the_sim(book):
     assert ep.grade.success and ep.grade.action_efficiency == 1.0
     assert ep.report["grade"]["steps"] == 3 and len(ep.report["log"]) == 3
     assert client.checked == [client.calls[0]]  # preflight sees exactly what each call sends
+
+
+def test_report_records_every_model_call_against_the_actions_before_it(book):
+    replies = [turn("gather", "oak_log"), turn("craft", "oak_planks"), turn("done")]
+    ep = run_episode(Task("stick"), HARNESS, Recorder(replies), book)
+    calls = ep.report["model_calls"]
+    assert [c["actions_before"] for c in calls] == [0, 1, 2]
+    assert [c["reasoning"] for c in calls] == ["thinking about gather", "thinking about craft",
+                                               "thinking about done"]
 
 
 def test_unsupported_config_fails_before_any_model_call(book):

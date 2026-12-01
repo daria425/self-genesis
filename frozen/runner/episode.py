@@ -55,14 +55,27 @@ def verdict(harness_status: str, last_error_kind: str | None, refused: bool) -> 
 
 
 class _Watched:
-    """Passes calls through to the frozen client and keeps the last Completion."""
+    """Passes calls through to the frozen client, keeps the last Completion, and records
+    what the model said on every call.
 
-    def __init__(self, client: OpenRouterChat):
+    Recorded here rather than taken from the harness's `Run.turns`, so the Meta Agent can't
+    change what the report shows, and so it still lines up when a harness makes several
+    calls per action (a critic pass, a planner). `actions_before` is how many sim actions
+    had been logged when the call was made.
+    """
+
+    def __init__(self, client: OpenRouterChat, sim: Sim):
         self.client = client
+        self.sim = sim
         self.last: Any = None
+        self.calls: list[dict[str, Any]] = []
 
     def __call__(self, messages: list[dict], **params: Any) -> Any:
+        actions_before = len(self.sim.log)
         self.last = self.client(messages, **params)
+        self.calls.append({"actions_before": actions_before,
+                           "reasoning": getattr(self.last, "reasoning", None),
+                           "content": getattr(self.last, "content", None)})
         return self.last
 
 
@@ -127,7 +140,7 @@ def run_episode(
                                "model": harness.config.get("model")},
     ) as span:
         sim = Sim(book, task.start)
-        watched = _Watched(client)
+        watched = _Watched(client, sim)
         outcome = run(task, sim.do, watched, harness)
         last = watched.last
         status = verdict(outcome.status, getattr(last, "error_kind", None),
@@ -137,7 +150,8 @@ def run_episode(
             log.warning("episode %s: harness said %s, runner says %s",
                         task.target, outcome.status, status)
         g = grade(task.target, sim.log, sim.state.inv, plan, status, error)
-        report = {**to_dict(g, sim.log), "harness_status": outcome.status}
+        report = {**to_dict(g, sim.log), "harness_status": outcome.status,
+                  "model_calls": watched.calls}
         span.update(output=report)
         for s in scores(g):
             langfuse.score_current_trace(**s)
