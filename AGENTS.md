@@ -88,6 +88,7 @@ A rough sequence. Each phase gets its own short plan before it starts. After the
 7. **Tasks:** targets plus starting inventories, split into buckets (see `journal/0005`). Done; picked once by `scripts/pick_tasks.py` into `frozen/tasks/tasks.json`.
 8. **Eval runner:** runs a harness over a set of tasks and produces the reports. Done (`frozen/runner/eval.py`, `scripts/eval.py`); the runner, not the harness, decides each run's status.
 9. **v0 Meta Agent:** reads the reports, edits `harness/`, and its changes go through the accept/reject gate.
+   - **Long runs (later):** make unattended loops (overnight, N ≫ 3) reliable: resume after a crash or a failed iteration instead of stopping, a spend cap and credit check, a stopping rule (e.g. no accepted change in K iterations), retries for API outages, and history that stays readable as it grows.
 10. **Experiments:** compare the levers, then swap only the Meta Agent for a frontier model.
 
 ## How we work together

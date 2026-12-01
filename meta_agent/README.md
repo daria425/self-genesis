@@ -31,7 +31,8 @@ An attempt ends on `submit` (`submitted`), after `max_turns` calls (`no_submit`,
 `frozen/runner/improve.py` runs one iteration: baselines, digest, this agent, check (paths, static tripwire, smoke run), train eval, gate eval, then commit to `meta/<session>` or revert. The Meta Agent learns only the outcome; for a gate rejection, not even the numbers.
 
 ```
-uv run python scripts/improve.py --session s1   # one iteration; run again for the next
+uv run python scripts/improve.py --session s1        # one iteration; run again for the next
+uv run python scripts/improve.py --session s2 -n 3   # three in a row
 ```
 
 Outputs land in `runs/meta/<session>/`: `history.jsonl`, `it<n>.first_message.md`, `it<n>.diff`. Traces are in the Langfuse session `meta-<session>-it<n>`.
