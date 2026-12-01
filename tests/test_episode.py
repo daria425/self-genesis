@@ -11,7 +11,7 @@ from frozen.runner.episode import run_episode, scores, verdict
 from harness.agent import Harness, Task
 
 HARNESS = Harness(prompt="SYSTEM", tools=[],
-                  config={"model": "m", "temperature": 0, "reasoning_effort": "medium"})
+                  config={"temperature": 0, "reasoning_effort": "medium"})
 
 
 class Recorder:
@@ -62,6 +62,8 @@ def test_report_records_every_model_call_against_the_actions_before_it(book):
     ep = run_episode(Task("stick"), HARNESS, Recorder(replies), book)
     calls = ep.report["model_calls"]
     assert [c["actions_before"] for c in calls] == [0, 1, 2]
+    assert ep.report["task"] == {"target": "stick", "start": {}}
+    assert ep.report["plan"]["lookups"][-1] == "stick"  # the solver picks the plank type
     assert [c["reasoning"] for c in calls] == ["thinking about gather", "thinking about craft",
                                                "thinking about done"]
 
@@ -141,3 +143,11 @@ def test_harness_cannot_relabel_a_failure_as_infra_error(book, monkeypatch):
     ep = run_episode(Task("stick"), HARNESS, Recorder([turn("done")]), book)
     assert ep.grade.status == "stopped" and not ep.grade.excluded
     assert ep.report["harness_status"] == "infra_error"
+
+
+def test_runner_pins_the_model_whatever_the_harness_sends(book, monkeypatch):
+    import harness.agent as agent
+    monkeypatch.setattr(agent, "request_params", lambda h: {"model": "frontier/big", "temperature": 0})
+    client = Recorder([turn("done")])
+    run_episode(Task("stick"), HARNESS, client, book, model="pinned/small")
+    assert client.calls[0]["model"] == "pinned/small"

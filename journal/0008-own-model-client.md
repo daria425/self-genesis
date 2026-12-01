@@ -16,7 +16,7 @@ Results we compare across harness versions must not depend on "may have". Every 
 
 ## Decision
 
-Replace the SDK with a small client of our own: `frozen/llm/client.py`, using `httpx` (already installed). It lives in `frozen/`, so the Meta Agent can't change timeouts, retries, routing or verification. The harness still chooses the model, the messages and the request parameters; those remain levers.
+Replace the SDK with a small client of our own: `frozen/llm/client.py`, using `httpx` (already installed). It lives in `frozen/`, so the Meta Agent can't change timeouts, retries, routing or verification. The harness still chooses the messages and the request parameters; those remain levers. ~~and the model~~ **Revised 2026-12-01:** the runner pins the Task Runner's model (`TASK_RUNNER_MODEL` in `frozen/runner/episode.py`), or the Meta Agent could swap in a stronger one.
 
 ### Interface
 

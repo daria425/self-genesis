@@ -109,10 +109,10 @@ def task_message(task: Task) -> str:
 
 
 def request_params(harness: Harness) -> dict[str, Any]:
-    """Everything sent with each call besides the messages. The runner preflights these."""
+    """Everything sent with each call besides the messages and the model (the runner sets
+    the model). The runner preflights these."""
     cfg = harness.config
     return {
-        "model": cfg["model"],
         "temperature": cfg["temperature"],
         "tools": harness.tools,
         "reasoning": {"effort": cfg["reasoning_effort"]},

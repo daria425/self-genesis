@@ -23,8 +23,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from frozen.data.recipes import RecipeBook  # noqa: E402
-from frozen.sim.sim import Sim  # noqa: E402
-from frozen.solver.solver import Plan, SolverError, Unsolvable, solve  # noqa: E402
+from frozen.solver.solver import Plan, SolverError, Unsolvable, items_text, plan_lines, solve  # noqa: E402
 from scripts.survey_tasks import quirks as plan_quirks  # noqa: E402
 
 SURVEY = ROOT / "frozen" / "tasks" / "survey.csv"
@@ -266,32 +265,6 @@ def build(drawn: list[dict], seed: int, book: RecipeBook) -> tuple[list[dict], d
     return tasks, plans
 
 
-def _items(counts: dict[str, int]) -> str:
-    return ", ".join(f"{n} {i}" for i, n in counts.items())
-
-
-def plan_lines(plan: Plan, start: dict[str, int], book: RecipeBook) -> list[str]:
-    """The optimal plan replayed in the sim, one line per step with what it used and made.
-
-    Each reference lookup (`plan.lookups`) gets an unnumbered `?` line just before the
-    first step that makes its item: where a cold-start agent would call `get_recipe`.
-    """
-    sim = Sim(book, start)
-    pending = list(plan.lookups)
-    lines = []
-    for n, action in enumerate(plan.actions, 1):
-        res = sim.do(*action)
-        used, made = res.data.get("used", {}), res.data.get("made", {})
-        for item in [i for i in pending if i in made]:
-            lines.append(f"   ? get_recipe {item}")
-            pending.remove(item)
-        burned = res.data.get("burned")
-        note = f" (burned {burned} as fuel)" if burned else ""
-        lines.append(f"{n:3}. {action[0]:<6} {action[1]:<34} "
-                     + (f"{_items(used)} -> " if used else "") + _items(made) + note)
-    return lines
-
-
 def plan_view(tasks: list[dict], plans: dict[str, Plan], book: RecipeBook) -> str:
     """Markdown: every task by bucket, with its optimal plan step by step."""
     out = ["# Task plans", "",
@@ -305,7 +278,7 @@ def plan_view(tasks: list[dict], plans: dict[str, Plan], book: RecipeBook) -> st
     for k in SPLIT:
         out += [f"## {k}", ""]
         for t in (t for t in tasks if t["bucket"] == k):
-            start = _items(t["start"]) or "empty"
+            start = items_text(t["start"]) or "empty"
             out += [f"### {t['target']}", "",
                     f"{t['steps']} steps · {len(plans[t['target']].lookups)} lookups · "
                     f"start: {start} · {' '.join(t['tags'])}", "", "```",

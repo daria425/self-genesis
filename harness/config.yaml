@@ -1,4 +1,3 @@
 # Task Runner settings. The Meta Agent may edit this file.
-model: qwen/qwen3.7-flash
 temperature: 0
 reasoning_effort: medium  # OpenRouter `reasoning.effort`; the model's thoughts go here

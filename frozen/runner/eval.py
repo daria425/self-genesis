@@ -4,8 +4,9 @@ Loops `run_episode` over `frozen/tasks/tasks.json`, a few tasks at a time. The m
 is preflighted once for the whole set. Every episode trace in Langfuse gets the run id as
 its session id and the bucket as a tag, so one eval run can be filtered in the UI.
 
-The summary is what the gate (phase 9) compares; the per-task reports are what the Meta
-Agent reads for train. Results are written to `runs/<run_id>/<bucket>.json`.
+The summary is what the gate (phase 9) compares; for train, the per-task reports are
+rendered by `frozen.runner.digest` into what the Meta Agent reads. Results are written to
+`runs/<run_id>/<bucket>.json`.
 """
 
 import json
@@ -22,7 +23,7 @@ from langfuse import get_client, propagate_attributes
 
 from frozen.data.recipes import RecipeBook
 from frozen.llm.client import OpenRouterChat
-from frozen.runner.episode import run_episode
+from frozen.runner.episode import TASK_RUNNER_MODEL, run_episode
 from frozen.tasks.tasks import Bucket, TaskSpec, load
 from harness.agent import Harness, Task, request_params
 
@@ -77,13 +78,13 @@ def summarize(results: Sequence[dict[str, Any]]) -> dict[str, Any]:
 
 
 def _one(spec: TaskSpec, harness: Harness, client: OpenRouterChat, book: RecipeBook,
-         run_id: str) -> dict[str, Any]:
+         run_id: str, model: str) -> dict[str, Any]:
     out: dict[str, Any] = {"id": spec.id, "tags": list(spec.tags)}
     try:
         with propagate_attributes(session_id=run_id, tags=[spec.bucket],
                                   metadata={"task_id": spec.id, "bucket": spec.bucket}):
             ep = run_episode(Task(spec.target, dict(spec.start)), harness, client, book,
-                             preflight=False)
+                             preflight=False, model=model)
         out["report"] = ep.report
     except Exception as e:  # a runner bug on one task shouldn't lose the whole eval
         log.exception("task %s crashed", spec.id)
@@ -99,6 +100,7 @@ def run_eval(
     workers: int = WORKERS,
     run_id: str | None = None,
     out_dir: Path = RUNS,
+    model: str = TASK_RUNNER_MODEL,
 ) -> dict[str, Any]:
     """Run every task in `bucket`; write and return `{run_id, bucket, model, summary, results}`."""
     harness = harness or Harness.load()
@@ -106,17 +108,17 @@ def run_eval(
     book = book or RecipeBook()
     # build the lazy indexes before threads share the book
     book.all(), book.get("stick"), book.smelting_for("iron_ore"), book.raw_items
-    client.check_supported(request_params(harness))
+    client.check_supported({**request_params(harness), "model": model})
     run_id = run_id or datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
     specs = load(bucket)
     log.info("eval %s: %d %s tasks, model %s, %d workers",
-             run_id, len(specs), bucket, harness.config.get("model"), workers)
+             run_id, len(specs), bucket, model, workers)
 
     with ThreadPoolExecutor(workers) as pool:
-        results = list(pool.map(lambda s: _one(s, harness, client, book, run_id), specs))
+        results = list(pool.map(lambda s: _one(s, harness, client, book, run_id, model), specs))
     get_client().flush()
 
-    out = {"run_id": run_id, "bucket": bucket, "model": harness.config.get("model"),
+    out = {"run_id": run_id, "bucket": bucket, "model": model,
            "summary": summarize(results), "results": results}
     path = out_dir / run_id / f"{bucket}.json"
     path.parent.mkdir(parents=True, exist_ok=True)

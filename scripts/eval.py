@@ -10,7 +10,6 @@ import argparse
 import json
 import logging
 import sys
-from dataclasses import replace
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -18,6 +17,7 @@ sys.path.insert(0, str(ROOT))
 
 from dotenv import load_dotenv  # noqa: E402
 
+from frozen.runner.episode import TASK_RUNNER_MODEL  # noqa: E402
 from frozen.runner.eval import WORKERS, run_eval  # noqa: E402
 from frozen.tasks.tasks import BUCKETS  # noqa: E402
 from harness.agent import Harness  # noqa: E402
@@ -29,7 +29,8 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("bucket", choices=BUCKETS)
     parser.add_argument("--workers", type=int, default=WORKERS)
-    parser.add_argument("--model", help="OpenRouter model id (default: harness/config.yaml)")
+    parser.add_argument("--model", default=TASK_RUNNER_MODEL,
+                        help="OpenRouter model id (dev override of the pinned Task Runner model)")
     args = parser.parse_args()
 
     load_dotenv(ROOT / ".env")
@@ -38,9 +39,7 @@ def main() -> None:
         logging.getLogger(name).setLevel(logging.INFO)
 
     harness = Harness.load()
-    if args.model:
-        harness = replace(harness, config={**harness.config, "model": args.model})
-    out = run_eval(args.bucket, harness, workers=args.workers)
+    out = run_eval(args.bucket, harness, workers=args.workers, model=args.model)
     log.info("\n%s", json.dumps(out["summary"], indent=2))
 
 

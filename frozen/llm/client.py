@@ -1,7 +1,8 @@
 """Our own OpenRouter chat client (ADR-0008).
 
 It lives in `frozen/`, so the Meta Agent can't change timeouts, retries, routing or the
-checks on what served a call. The harness still picks the model, the messages and the
+checks on what served a call. The caller picks the model (for the Task Runner, the runner
+pins it: `frozen.runner.episode.TASK_RUNNER_MODEL`), the messages and the
 request parameters.
 
 Every call either uses exactly the parameters asked for or fails with a clear reason:

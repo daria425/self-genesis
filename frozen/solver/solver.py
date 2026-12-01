@@ -21,7 +21,7 @@ import pulp
 
 from frozen.data.recipes import Recipe, RecipeBook, strip
 from frozen.sim.rules import CRAFTING_TABLE, PICKAXE_TIER, TOOL_RULES
-from frozen.sim.sim import Action, State, apply, fuel_items
+from frozen.sim.sim import Action, Sim, State, apply, fuel_items
 
 BIG_M = 10_000  # upper bound on any single count, for "needs at least one" rules
 
@@ -282,6 +282,35 @@ def lookups_for(actions: tuple[Action, ...], book: RecipeBook) -> tuple[str, ...
         elif name == "smelt":
             made[book.smelting_for(arg).output] = None
     return tuple(made)
+
+
+# --- display -----------------------------------------------------------------------
+
+def items_text(counts: Mapping[str, int]) -> str:
+    """Display: `{'stick': 4}` -> `'4 stick'`."""
+    return ", ".join(f"{n} {i}" for i, n in counts.items())
+
+
+def plan_lines(plan: Plan, start: Mapping[str, int], book: RecipeBook) -> list[str]:
+    """Display: the plan replayed in the sim, one line per step with what it used and made.
+
+    Each reference lookup (`plan.lookups`) gets an unnumbered `?` line just before the
+    first step that makes its item: where a cold-start agent would call `get_recipe`.
+    """
+    sim = Sim(book, start)
+    pending = list(plan.lookups)
+    lines = []
+    for n, action in enumerate(plan.actions, 1):
+        res = sim.do(*action)
+        used, made = res.data.get("used", {}), res.data.get("made", {})
+        for item in [i for i in pending if i in made]:
+            lines.append(f"   ? get_recipe {item}")
+            pending.remove(item)
+        burned = res.data.get("burned")
+        note = f" (burned {burned} as fuel)" if burned else ""
+        lines.append(f"{n:3}. {action[0]:<6} {action[1]:<34} "
+                     + (f"{items_text(used)} -> " if used else "") + items_text(made) + note)
+    return lines
 
 
 if __name__ == "__main__":  # uv run python -m frozen.solver.solver iron_pickaxe

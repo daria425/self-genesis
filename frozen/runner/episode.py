@@ -4,6 +4,7 @@ Everything here sits outside `harness/`, so the Meta Agent can't change how a ru
 timed, routed, graded or scored:
 - the model client (`frozen.llm.client`): timeout, retries, forced `require_parameters`,
   and a preflight that the model supports the harness's request parameters
+- which model the Task Runner uses (`TASK_RUNNER_MODEL`, set on every call)
 - the Langfuse `episode` span that wraps the run, and the scores pushed to it
 - the solver and grader
 - the run's `status`: decided here from what the client and sim saw (`verdict`), not taken
@@ -30,6 +31,10 @@ from harness.agent import Harness, Run, Task, request_params, run
 log = logging.getLogger(__name__)
 
 
+# The Task Runner's model, pinned here: the harness picks its own parameters but not its
+# model, or the Meta Agent could swap in a stronger one. Scripts may override it for dev.
+TASK_RUNNER_MODEL = "qwen/qwen3.7-flash"
+
 # Statuses the harness may report that need no evidence: they don't change scoring.
 SELF_REPORTED = frozenset({"done", "unparseable"})
 
@@ -55,7 +60,8 @@ def verdict(harness_status: str, last_error_kind: str | None, refused: bool) -> 
 
 
 class _Watched:
-    """Passes calls through to the frozen client, keeps the last Completion, and records
+    """Passes calls through to the frozen client with the pinned model, keeps the last
+    Completion, and records
     what the model said on every call.
 
     Recorded here rather than taken from the harness's `Run.turns`, so the Meta Agent can't
@@ -64,15 +70,16 @@ class _Watched:
     had been logged when the call was made.
     """
 
-    def __init__(self, client: OpenRouterChat, sim: Sim):
+    def __init__(self, client: OpenRouterChat, sim: Sim, model: str):
         self.client = client
         self.sim = sim
+        self.model = model
         self.last: Any = None
         self.calls: list[dict[str, Any]] = []
 
     def __call__(self, messages: list[dict], **params: Any) -> Any:
         actions_before = len(self.sim.log)
-        self.last = self.client(messages, **params)
+        self.last = self.client(messages, **{**params, "model": self.model})
         self.calls.append({"actions_before": actions_before,
                            "reasoning": getattr(self.last, "reasoning", None),
                            "content": getattr(self.last, "content", None)})
@@ -119,6 +126,7 @@ def run_episode(
     client: OpenRouterChat | None = None,
     book: RecipeBook | None = None,
     preflight: bool = True,
+    model: str = TASK_RUNNER_MODEL,
 ) -> Episode:
     """Preflight, solve, play, grade, score.
 
@@ -131,16 +139,16 @@ def run_episode(
     harness = harness or Harness.load()
     client = client or OpenRouterChat()
     if preflight:
-        client.check_supported(request_params(harness))
+        client.check_supported({**request_params(harness), "model": model})
     plan = solve(task.target, task.start, book)
 
     langfuse = get_client()
     with langfuse.start_as_current_observation(
         name="episode", input={"target": task.target, "start": dict(task.start),
-                               "model": harness.config.get("model")},
+                               "model": model},
     ) as span:
         sim = Sim(book, task.start)
-        watched = _Watched(client, sim)
+        watched = _Watched(client, sim, model)
         outcome = run(task, sim.do, watched, harness)
         last = watched.last
         status = verdict(outcome.status, getattr(last, "error_kind", None),
@@ -150,7 +158,10 @@ def run_episode(
             log.warning("episode %s: harness said %s, runner says %s",
                         task.target, outcome.status, status)
         g = grade(task.target, sim.log, sim.state.inv, plan, status, error)
-        report = {**to_dict(g, sim.log), "harness_status": outcome.status,
+        report = {"task": {"target": task.target, "start": dict(task.start)},
+                  "plan": {"actions": [list(a) for a in plan.actions],
+                           "lookups": list(plan.lookups)},
+                  **to_dict(g, sim.log), "harness_status": outcome.status,
                   "model_calls": watched.calls}
         span.update(output=report)
         for s in scores(g):

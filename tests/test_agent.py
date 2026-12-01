@@ -8,7 +8,7 @@ from frozen.llm.client import Completion
 from harness.agent import Harness, Task, parse, run, task_message
 
 HARNESS = Harness(prompt="SYSTEM", tools=[],
-                  config={"model": "m", "temperature": 0, "reasoning_effort": "medium"})
+                  config={"temperature": 0, "reasoning_effort": "medium"})
 
 
 def call(name: str, call_id: str = "c1", **args) -> dict:
