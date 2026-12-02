@@ -22,14 +22,14 @@ The inputs are fixed: Minecraft source data, the goal and the evals. Everything 
 
 The grader is code-based. It reads the **final inventory**, never the agent's text. Scoring goes beyond pass/fail, because a solver (BFS or a small ILP over the recipe graph) computes the optimal plan to compare against.
 
-| Metric          | Meaning                                                                                                |
-| --------------- | ------------------------------------------------------------------------------------------------------ |
-| Success         | Target item is in the inventory                                                                        |
-| Action efficiency | Optimal steps vs. world actions taken (`gather`/`craft`/`smelt`); lookups left out                   |
-| Lookups         | `get_recipe` calls vs. one per item the plan crafts or smelts; repeats and `inventory` calls counted   |
-| Waste           | Raw resources consumed beyond the minimum                                                              |
-| Invalid actions | Number of failed actions                                                                               |
-| Failure reasons | Specific messages, e.g. `craft iron_pickaxe failed: missing 1 stick`, `smelt iron_ore failed: no fuel` |
+| Metric            | Meaning                                                                                                |
+| ----------------- | ------------------------------------------------------------------------------------------------------ |
+| Success           | Target item is in the inventory                                                                        |
+| Action efficiency | Optimal steps vs. world actions taken (`gather`/`craft`/`smelt`); lookups left out                     |
+| Lookups           | `get_recipe` calls vs. one per item the plan crafts or smelts; repeats and `inventory` calls counted   |
+| Waste             | Raw resources consumed beyond the minimum                                                              |
+| Invalid actions   | Number of failed actions                                                                               |
+| Failure reasons   | Specific messages, e.g. `craft iron_pickaxe failed: missing 1 stick`, `smelt iron_ore failed: no fuel` |
 
 ## What the agent can change
 
@@ -95,6 +95,8 @@ A rough sequence. Each phase gets its own short plan before it starts. After the
 
 This is a collaboration, not a hand-the-keys-over build.
 
+- **New session? Start by revieing key files: handoff.md, logs/ journal/ and langfuse traces** These files/directories have the most overview and background content for you to understand whats going on, read files as needed after that
+- **Keep README.md up to date** - This contains an overview of meaningful results and progress from our test so it is important we check it, and when we get something meaningful log it there. This doc is for HUMANS to read not Claudes so it does not need run instructions and excessive technical detail, current tone is perfect
 - **Plan mode per phase.** Before starting a phase, propose a short approach (which files, which interfaces, what is deliberately deferred) and wait for a go-ahead. Small decisions _within_ an agreed phase don't need a check-in.
 - **Don't silently re-scope.** If a phase needs something not in this file (a new dependency, a schema change, a reordering), raise it and get agreement before going ahead.
 - **Testing bar is decided per phase**, not fixed upfront. One hard requirement: pure functions are fully unit tested.
