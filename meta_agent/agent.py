@@ -129,6 +129,8 @@ class Submission:
 Chat = Callable[..., Any]  # chat(messages, **params) -> Completion (frozen.llm.client)
 
 NUDGE = "Use the tools to inspect and edit harness/. When your change is written, call submit(note)."
+NUDGE_LENGTH = ("Your last reply ran out of tokens before it said or did anything. "
+                "Think less and act: write your change, then call submit(note).")
 
 
 def _call_tool(files: FileTools, name: str, args: dict[str, Any]) -> str:
@@ -161,10 +163,12 @@ def run(first_message: str, client: Chat, files: FileTools, config: Config,
         if completion.error_kind is not None:
             return Submission("error", None, turn, completion.error)
         calls = list(completion.tool_calls)
-        messages.append({"role": "assistant", "content": completion.content,
-                         **({"tool_calls": calls} if calls else {})})
+        if completion.content or calls:  # an empty assistant turn is rejected by some providers
+            messages.append({"role": "assistant", "content": completion.content,
+                             **({"tool_calls": calls} if calls else {})})
         if not calls:
-            messages.append({"role": "user", "content": NUDGE})
+            ran_out = completion.finish_reason == "length"
+            messages.append({"role": "user", "content": NUDGE_LENGTH if ran_out else NUDGE})
             continue
         for call in calls:
             name = call["function"]["name"]

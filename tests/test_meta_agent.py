@@ -62,7 +62,11 @@ class Script:
         reply = self.replies.pop(0)
         if reply == "fail":
             return SimpleNamespace(error_kind="infra", error="502", tool_calls=(), content=None)
-        return SimpleNamespace(error_kind=None, error=None, content=None, tool_calls=tuple(reply))
+        if reply == "length":  # all tokens spent on reasoning: no content, no tool calls
+            return SimpleNamespace(error_kind=None, error=None, content=None, tool_calls=(),
+                                   finish_reason="length")
+        return SimpleNamespace(error_kind=None, error=None, content=None, tool_calls=tuple(reply),
+                               finish_reason="tool_calls" if reply else "stop")
 
 
 def test_edits_then_submits(files):
@@ -92,6 +96,15 @@ def test_a_reply_without_tool_calls_gets_a_nudge(files):
     client = Script([], [call("submit", note="ok")])
     assert run("digest", client, files, CONFIG, prompt="SYSTEM").status == "submitted"
     assert client.seen[1][-1]["role"] == "user" and "submit(note)" in client.seen[1][-1]["content"]
+
+
+def test_an_empty_reply_is_not_sent_back_and_running_out_of_tokens_is_named(files):
+    # s3 it6: an empty assistant turn went back to the provider, which answered HTTP 400
+    client = Script([call("list_files")], "length", [call("submit", note="ok")])
+    assert run("digest", client, files, CONFIG, prompt="SYSTEM").status == "submitted"
+    sent = client.seen[2]
+    assert all(m.get("content") or m.get("tool_calls") for m in sent if m["role"] == "assistant")
+    assert sent[-1]["role"] == "user" and "ran out of tokens" in sent[-1]["content"]
 
 
 def test_running_out_of_turns_is_no_submit(files):
