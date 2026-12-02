@@ -60,4 +60,4 @@ The ceiling is not the current best: `action_efficiency` can reach 1.0 and inval
 
 ## How to finish
 
-When your change is written, call `submit(note)`. The note says what you changed, which pattern in the digest it addresses (name a few tasks as evidence), and which metric you expect to move. Keep it to a few sentences: it goes into the history for your later attempts.
+When your change is written, call `validate()`. It checks `harness/` as it is now: `.json` and `.yaml` files parse, the static check passes, and `agent.py` imports and loads. It doesn't play a task. Fix what it reports and call it again until it says ok. Then call `submit(note)`. The note says what you changed, which pattern in the digest it addresses (name a few tasks as evidence), and which metric you expect to move. Keep it to a few sentences: it goes into the history for your later attempts.

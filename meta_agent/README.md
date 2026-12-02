@@ -22,9 +22,10 @@ Each turn is one model call carrying the whole conversation so far. The model an
 | `read_file(path)` | a file's text |
 | `write_file(path, content)` | create or overwrite with the full content |
 | `delete_file(path)` | remove a file |
+| `validate()` | `.json`/`.yaml` parse, static check, `agent.py` imports and loads; no task played |
 | `submit(note)` | end the attempt; the note goes into the history |
 
-An attempt ends on `submit` (`submitted`), after `max_turns` calls (`no_submit`, edits discarded) or when a model call fails (`error`). A reply without a tool call gets a nudge. The Meta Agent can't run code: a broken change is caught by the runner's check afterwards.
+An attempt ends on `submit` (`submitted`), after `max_turns` calls (`no_submit`, edits discarded) or when a model call fails (`error`). A reply without a tool call gets a nudge. The Meta Agent can't run code, but `validate` (`frozen.runner.check.validate`, injected like the client) catches a change that won't load before it submits. File tools refuse paths starting with `harness/`.
 
 ## Around it
 

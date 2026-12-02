@@ -40,8 +40,8 @@ class FileTools:
         points outside is refused too."""
         if not isinstance(rel, str) or not rel.strip():
             raise PathError("path is empty")
-        if Path(rel).is_absolute():
-            raise PathError(f"{rel}: use a path relative to harness/")
+        if Path(rel).is_absolute() or Path(rel).parts[:1] == ("harness",):
+            raise PathError(f"{rel}: use a path relative to harness/, e.g. agent.py")
         path = (self.root / rel).resolve()
         if path != self.root and self.root not in path.parents:
             raise PathError(f"{rel}: outside harness/")
@@ -94,6 +94,9 @@ TOOLS = [
     _fn("write_file", "Create or overwrite a file in harness/ with the full new content.",
         path="Path relative to harness/", content="The complete file content"),
     _fn("delete_file", "Delete a file in harness/.", path="Path relative to harness/"),
+    _fn("validate", "Check harness/ as it is now, without playing a task: .json and .yaml "
+        "files parse, the code passes the static check, and agent.py imports and loads. "
+        "Returns 'ok' or every problem found. Call it before submit."),
     _fn("submit", "Finish this attempt. Call it once your change is written.",
         note="What you changed, which pattern in the digest it addresses (name a few tasks), "
              "and which metric you expect to move. A few sentences."),
@@ -127,14 +130,17 @@ class Submission:
 
 
 Chat = Callable[..., Any]  # chat(messages, **params) -> Completion (frozen.llm.client)
+Validate = Callable[[], str]  # checks harness/ as it is on disk (frozen.runner.check.validate)
 
 NUDGE = "Use the tools to inspect and edit harness/. When your change is written, call submit(note)."
 NUDGE_LENGTH = ("Your last reply ran out of tokens before it said or did anything. "
                 "Think less and act: write your change, then call submit(note).")
 
 
-def _call_tool(files: FileTools, name: str, args: dict[str, Any]) -> str:
+def _call_tool(files: FileTools, validate: Validate | None, name: str, args: dict[str, Any]) -> str:
     try:
+        if name == "validate":
+            return validate() if validate else "error: validate is not available"
         if name == "list_files":
             return files.list_files()
         if name == "read_file":
@@ -152,8 +158,10 @@ def _call_tool(files: FileTools, name: str, args: dict[str, Any]) -> str:
 
 @observe(name="meta-agent", as_type="agent")
 def run(first_message: str, client: Chat, files: FileTools, config: Config,
-        prompt: str | None = None) -> Submission:
-    """Play one attempt until the model submits, runs out of turns, or the client fails."""
+        prompt: str | None = None, validate: Validate | None = None) -> Submission:
+    """Play one attempt until the model submits, runs out of turns, or the client fails.
+
+    `validate` is injected (like the client) so this module doesn't import `frozen/`."""
     prompt = prompt if prompt is not None else (META_DIR / "prompt.md").read_text()
     messages: list[dict[str, Any]] = [{"role": "system", "content": prompt},
                                       {"role": "user", "content": first_message}]
@@ -187,7 +195,7 @@ def run(first_message: str, client: Chat, files: FileTools, config: Config,
                     return Submission("submitted", note, turn)
                 result = "error: submit needs a note"
             else:
-                result = _call_tool(files, name, args)
+                result = _call_tool(files, validate, name, args)
             log.info("meta agent %s(%s) -> %s", name, args.get("path", ""), result.splitlines()[0][:80]
                      if result else "")
             messages.append({"role": "tool", "tool_call_id": call["id"], "content": result})

@@ -28,7 +28,7 @@ from pathlib import Path
 from typing import Any
 
 from frozen.data.recipes import RecipeBook
-from frozen.runner.check import outside_harness, static_problems
+from frozen.runner.check import outside_harness, static_problems, validate
 from frozen.runner.digest import render
 from frozen.runner.episode import TASK_RUNNER_MODEL
 from frozen.runner.eval import ROOT, RUNS, harness_hash
@@ -207,7 +207,8 @@ def meta_default(message: str, session: str) -> Any:
     client, config = OpenRouterChat(), Config.load()
     client.check_supported(config.params())
     with propagate_attributes(session_id=session, tags=["meta-agent"]):
-        return run(message, client, FileTools(ROOT / "harness"), config)
+        return run(message, client, FileTools(ROOT / "harness"), config,
+                   validate=lambda: validate(ROOT))
 
 
 # --- one iteration ----------------------------------------------------------------------

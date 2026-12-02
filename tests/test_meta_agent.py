@@ -20,7 +20,8 @@ def files(tmp_path):
 
 
 @pytest.mark.parametrize("path", ["../secret.txt", "/etc/passwd", "a/../../secret.txt", "", "  ",
-                                  "__pycache__/x.pyc"])
+                                  "__pycache__/x.pyc",
+                                  "harness/agent.py"])  # s3 it4: never loaded
 def test_paths_outside_harness_are_refused(files, path):
     with pytest.raises(PathError):
         files.resolve(path)
@@ -105,6 +106,14 @@ def test_an_empty_reply_is_not_sent_back_and_running_out_of_tokens_is_named(file
     sent = client.seen[2]
     assert all(m.get("content") or m.get("tool_calls") for m in sent if m["role"] == "assistant")
     assert sent[-1]["role"] == "user" and "ran out of tokens" in sent[-1]["content"]
+
+
+def test_validate_reports_back_to_the_model(files):
+    client = Script([call("validate")], [call("submit", note="ok")])
+    sub = run("digest", client, files, CONFIG, prompt="SYSTEM", validate=lambda: "tools.json: bad")
+    assert sub.status == "submitted"
+    assert client.seen[1][-1] == {"role": "tool", "tool_call_id": "c-validate",
+                                  "content": "tools.json: bad"}
 
 
 def test_running_out_of_turns_is_no_submit(files):

@@ -8,12 +8,21 @@
    `if __name__ == "__main__":` blocks are skipped: they never run in an eval.
 3. smoke (`python -m frozen.runner.check <task_id>`, in a subprocess so it imports the
    edited harness): the harness loads and plays one task without raising.
+
+`validate` is what the Meta Agent calls on its own work before submitting: data files parse,
+the static check, and `harness.agent` imports and loads (in a subprocess, so the edited code
+is imported fresh). It plays no task and calls no model.
 """
 
 import ast
+import json
 import logging
+import subprocess
+import sys
 from collections.abc import Iterable
 from pathlib import Path
+
+import yaml
 
 log = logging.getLogger(__name__)
 
@@ -24,6 +33,16 @@ BANNED_METHODS = ("write_text", "write_bytes", "unlink", "rmdir", "mkdir", "touc
 BANNED_OS = ("remove", "unlink", "rename", "replace", "rmdir", "removedirs", "makedirs", "mkdir",
              "system", "popen", "fork", "kill") + tuple(f"exec{s}" for s in ("l", "v", "ve", "vp"))
 WRITE_MODES = set("wax+")
+RUNNER_NAMES = ("Harness", "Task", "Run", "request_params", "run")  # what frozen/ imports
+LOAD_TIMEOUT = 60  # seconds
+LOAD_SCRIPT = f"""
+import sys
+import harness.agent as agent
+missing = [n for n in {RUNNER_NAMES!r} if not hasattr(agent, n)]
+if missing:
+    sys.exit("harness/agent.py no longer defines " + ", ".join(missing))
+agent.request_params(agent.Harness.load())
+"""
 
 
 def outside_harness(changed: Iterable[str]) -> list[str]:
@@ -96,9 +115,46 @@ def static_problems(harness_dir: Path) -> list[str]:
     return out
 
 
-if __name__ == "__main__":  # python -m frozen.runner.check <task_id>: the smoke run
-    import sys
+def data_problems(harness_dir: Path) -> list[str]:
+    """Every .json / .yaml / .yml file under harness_dir that doesn't parse."""
+    out = []
+    for path in sorted(harness_dir.rglob("*")):
+        if path.suffix not in (".json", ".yaml", ".yml") or "__pycache__" in path.parts:
+            continue
+        name = str(path.relative_to(harness_dir.parent))
+        try:
+            text = path.read_text()
+            json.loads(text) if path.suffix == ".json" else yaml.safe_load(text)
+        except (ValueError, yaml.YAMLError) as e:
+            out.append(f"{name}: does not parse: {e}")
+    return out
 
+
+def load_problems(root: Path) -> list[str]:
+    """Import the harness on disk in a fresh interpreter, check the names the runner imports,
+    and run `Harness.load()`. `root` is the repo root (the one holding harness/)."""
+    try:
+        done = subprocess.run([sys.executable, "-c", LOAD_SCRIPT], cwd=root,
+                              capture_output=True, text=True, timeout=LOAD_TIMEOUT)
+    except subprocess.TimeoutExpired:
+        return [f"loading the harness took over {LOAD_TIMEOUT} s"]
+    if done.returncode == 0:
+        return []
+    return [f"the harness does not load:\n{(done.stderr or done.stdout)[-2000:].strip()}"]
+
+
+def validate(root: Path) -> str:
+    """The Meta Agent's `validate` tool: 'ok' or every problem found, one per line."""
+    harness_dir = root / "harness"
+    problems = data_problems(harness_dir) + static_problems(harness_dir)
+    if not problems:  # the static check runs first: don't import code it would reject
+        problems = load_problems(root)
+    if not problems:
+        return "ok: data files parse, the static check passes, and the harness loads"
+    return "\n".join(problems)
+
+
+if __name__ == "__main__":  # python -m frozen.runner.check <task_id>: the smoke run
     from dotenv import load_dotenv
     from langfuse import get_client, propagate_attributes
 
