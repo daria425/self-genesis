@@ -6,6 +6,7 @@ import httpx
 import pytest
 
 from frozen.llm.client import (
+    MAX_BUDGET_WAITS,
     MAX_RETRIES,
     OpenRouterChat,
     UnsupportedParameters,
@@ -98,6 +99,29 @@ def test_retries_run_out_as_infra():
 def test_connection_error_is_retried():
     script = Script(httpx.ConnectError("reset"), httpx.Response(200, json=ok_body()))
     assert chat(script)(MESSAGES, model=MODEL).error is None
+
+
+BUDGET_402 = '{"error":{"code":402,"message":"in_flight_budget_exhausted"}}'
+
+
+def test_in_flight_budget_402_is_waited_out_beyond_the_retry_limit():
+    script = Script(*[httpx.Response(402, text=BUDGET_402, headers={"retry-after": "3"})]
+                    * (MAX_RETRIES + 2), httpx.Response(200, json=ok_body()))
+    sleeps = []
+    assert chat(script, sleeps)(MESSAGES, model=MODEL).error is None
+    assert sleeps == [3.0] * (MAX_RETRIES + 2)
+
+
+def test_in_flight_budget_waits_run_out_as_infra():
+    script = Script(*[httpx.Response(402, text=BUDGET_402)] * (MAX_BUDGET_WAITS + 1))
+    out = chat(script)(MESSAGES, model=MODEL)
+    assert out.error_kind == "infra" and len(script.requests) == MAX_BUDGET_WAITS + 1
+
+
+def test_other_402_fails_at_once():
+    script = Script(httpx.Response(402, text='{"error":{"message":"weight_exceeds_budget"}}'))
+    out = chat(script)(MESSAGES, model=MODEL)
+    assert out.error_kind == "infra" and len(script.requests) == 1
 
 
 def test_timeout_is_never_retried():

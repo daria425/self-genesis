@@ -10,6 +10,8 @@ Every call either uses exactly the parameters asked for or fails with a clear re
 - `check_supported` fails before a run if no endpoint supports the parameters
 - the served model must be the requested one
 - a timeout is never retried; 429, 502-504 and connection errors are retried at most twice
+- 402 `in_flight_budget_exhausted` (too much in flight for the account balance) is waited out,
+  up to `MAX_BUDGET_WAITS` times: it clears as other calls finish. Other 402s fail.
 
 Failures don't raise: the call returns a `Completion` with `error_kind` set, so the
 harness can map it to a run status without importing anything from `frozen/`.
@@ -33,6 +35,8 @@ CONNECT_TIMEOUT = 10.0
 MAX_RETRIES = 2
 RETRY_STATUSES = frozenset({429, 502, 503, 504})
 MAX_BACKOFF = 30.0
+MAX_BUDGET_WAITS = 20
+BUDGET_EXHAUSTED = "in_flight_budget_exhausted"
 
 ErrorKind = Literal["timeout", "infra"]
 
@@ -56,8 +60,11 @@ class UnsupportedParameters(Exception):
     """No endpoint of the model supports every parameter we would send."""
 
 
-def classify(outcome: int | BaseException) -> Literal["retry", "timeout", "infra"]:
-    """What to do after a failed attempt: an HTTP status code or the exception raised."""
+def classify(outcome: int | BaseException, body: str = "") -> Literal["retry", "wait", "timeout", "infra"]:
+    """What to do after a failed attempt: an HTTP status code (with its body) or the exception
+    raised. `wait` is for the in-flight spending budget, which has its own, longer allowance."""
+    if outcome == 402 and BUDGET_EXHAUSTED in body:
+        return "wait"
     if isinstance(outcome, httpx.TimeoutException):
         return "timeout"  # checked first: httpx timeouts are also TransportErrors
     if isinstance(outcome, httpx.TransportError):
@@ -192,7 +199,7 @@ class OpenRouterChat:
 
     def _send(self, body: dict[str, Any], model: str) -> Completion:
         """POST with the retry policy. Returns after success, a timeout, or a final failure."""
-        attempt = 0
+        attempt = waits = 0
         while True:
             try:
                 response = self._http.post("/chat/completions", json=body)
@@ -204,12 +211,21 @@ class OpenRouterChat:
                         return parse_body(response.json(), model)
                     except ValueError as e:
                         return Completion(error=f"invalid JSON body: {e}", error_kind="infra")
-                verdict = classify(response.status_code)
+                verdict = classify(response.status_code, response.text)
                 error = f"HTTP {response.status_code}: {response.text[:500]}"
                 retry_after = response.headers.get("retry-after")
 
             if verdict == "timeout":
                 return Completion(error=error, error_kind="timeout")
+            if verdict == "wait":
+                if waits >= MAX_BUDGET_WAITS:
+                    return Completion(error=error, error_kind="infra")
+                waits += 1
+                wait = backoff(waits, retry_after)
+                log.warning("in-flight budget exhausted; wait %d/%d, %.1fs", waits,
+                            MAX_BUDGET_WAITS, wait)
+                self._sleep(wait)
+                continue
             if verdict == "infra" or attempt >= MAX_RETRIES:
                 return Completion(error=error, error_kind="infra")
             attempt += 1

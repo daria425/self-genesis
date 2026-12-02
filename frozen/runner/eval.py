@@ -33,7 +33,6 @@ log = logging.getLogger(__name__)
 ROOT = Path(__file__).resolve().parents[2]
 RUNS = ROOT / "runs"
 HARNESS_DIR = ROOT / "harness"
-WORKERS = 4
 
 
 def harness_hash(root: Path = HARNESS_DIR) -> str:
@@ -112,7 +111,7 @@ def run_eval(
     harness: Harness | None = None,
     client: OpenRouterChat | None = None,
     book: RecipeBook | None = None,
-    workers: int = WORKERS,
+    workers: int | None = None,
     run_id: str | None = None,
     out_dir: Path = RUNS,
     model: str = TASK_RUNNER_MODEL,
@@ -135,6 +134,7 @@ def run_eval(
     session_id = session_id or run_id
     version = harness_hash()
     specs = load(bucket)
+    workers = workers or len(specs)  # every task at once: an eval lasts about its longest episode
     log.info("eval %s: %d %s tasks, model %s, %d workers",
              run_id, len(specs), bucket, model, workers)
 

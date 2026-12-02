@@ -29,7 +29,7 @@ An attempt ends on `submit` (`submitted`), after `max_turns` calls (`no_submit`,
 
 ## Around it
 
-`frozen/runner/improve.py` runs one iteration: baselines, digest, this agent, check (paths, static tripwire, smoke run), train eval, gate eval, then commit to `meta/<session>` or revert. The Meta Agent learns only the outcome; for a gate rejection, not even the numbers.
+`frozen/runner/improve.py` runs one iteration: baselines, digest, this agent, check (paths, data files parse, static tripwire, the harness loads), train and gate evals at the same time (gate counts only if train passes), then commit to `meta/<session>` or revert. The Meta Agent learns only the outcome; for a gate rejection, not even the numbers.
 
 ```
 uv run python scripts/improve.py --session s1        # one iteration; run again for the next

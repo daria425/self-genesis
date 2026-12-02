@@ -6,8 +6,9 @@
    network or dynamic imports, and no file writes (memory carried from gate tasks into later
    runs). This is an AST scan, so it's a tripwire, not a sandbox; Docker comes later.
    `if __name__ == "__main__":` blocks are skipped: they never run in an eval.
-3. smoke (`python -m frozen.runner.check <task_id>`, in a subprocess so it imports the
-   edited harness): the harness loads and plays one task without raising.
+3. `data_problems` and `load_problems`: data files parse and the harness imports and loads
+   (in a subprocess). The improvement loop runs these; a crash while playing shows up in the
+   train eval instead. `python -m frozen.runner.check <task_id>` still plays one task, by hand.
 
 `validate` is what the Meta Agent calls on its own work before submitting: data files parse,
 the static check, and `harness.agent` imports and loads (in a subprocess, so the edited code

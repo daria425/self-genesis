@@ -66,12 +66,12 @@ def meta_writes(root, files, note="Fewer inventory checks; torch, lantern; inval
     return meta
 
 
-def smoke_ok(task_id, session):
-    return True, ""
+def loads_ok(root):
+    return []
 
 
-def run_once(repo, evals, meta, book, smoke=smoke_ok):
-    return improve_once("s1", root=repo, runs=repo / "runs", evaluate=evals, smoke=smoke,
+def run_once(repo, evals, meta, book, load_check=loads_ok):
+    return improve_once("s1", root=repo, runs=repo / "runs", evaluate=evals, load_check=load_check,
                         meta=meta, book=book)
 
 
@@ -84,7 +84,9 @@ def test_accepted_change_is_committed_on_the_session_branch(repo, book):
     assert r.branch() == "main" and r.changed() == []  # back where it started
     assert "meta s1 it1: Fewer inventory checks" in r.git("log", "-1", "--format=%B", "meta/s1")
     assert (repo / "harness/prompt.md").read_text() == "play"  # main keeps the bare harness
-    assert [c[0] for c in evals.calls] == ["train", "gate", "train", "gate"]  # baselines first
+    kinds = [(c[0], c[2][0]) for c in evals.calls]  # train and gate run together: order varies
+    assert sorted(kinds[:2]) == [("gate", "baseline"), ("train", "baseline")]  # baselines first
+    assert sorted(kinds[2:]) == [("gate", "candidate"), ("train", "candidate")]
     assert meta.session == "meta-s1-it1"
     assert "No earlier attempts" in meta.message and "## Digest" in meta.message
     history = (repo / "runs/meta/s1/history.jsonl").read_text().splitlines()
@@ -121,11 +123,20 @@ def test_static_problem_fails_the_check_before_any_candidate_eval(repo, book):
     assert not (repo / "harness/tools.py").exists()
 
 
-def test_failed_smoke_run_fails_the_check(repo, book):
-    rec = run_once(repo, Evals(repo, summary(eff=0.80)), meta_writes(repo, {"prompt.md": "x"}),
-                   book, smoke=lambda t, s: (False, "Traceback: boom"))
+def test_a_harness_that_does_not_load_fails_the_check(repo, book):
+    evals = Evals(repo, summary(eff=0.80))
+    rec = run_once(repo, evals, meta_writes(repo, {"prompt.md": "x"}), book,
+                   load_check=lambda root: ["the harness does not load: boom"])
     assert rec["outcome"] == "rejected_check"
-    assert rec["reasons"] == ["smoke run failed: Traceback: boom"]
+    assert rec["reasons"] == ["the harness does not load: boom"]
+    assert all("baseline" in c[2] for c in evals.calls)
+
+
+def test_unparseable_data_file_fails_the_check(repo, book):
+    rec = run_once(repo, Evals(repo, summary(eff=0.80)),
+                   meta_writes(repo, {"tools.json": "[1,"}), book)
+    assert rec["outcome"] == "rejected_check"
+    assert rec["reasons"][0].startswith("harness/tools.json: does not parse")
 
 
 def test_no_submit_discards_the_edits(repo, book):
@@ -151,7 +162,7 @@ def test_second_iteration_sees_the_first_and_reuses_cached_baselines(repo, book)
     meta2 = meta_writes(repo, {"prompt.md": "nope again"}, note="second idea")
     rec = run_once(repo, evals, meta2, book)
     assert rec["iteration"] == 2 and rec["runs"]["baseline_train"] == "cached-train"
-    assert [c[0] for c in evals.calls] == ["train"]  # only the candidate's train eval
+    assert sorted(c[0] for c in evals.calls) == ["gate", "train"]  # only the candidate's evals
     assert "### Attempt 1 · reverted: not better on the training tasks" in meta2.message
     assert "note: first idea" in meta2.message
 
@@ -160,7 +171,7 @@ def test_new_session_starts_from_base_not_the_current_branch(repo, book):
     run_once(repo, Evals(repo, summary(eff=0.80)), meta_writes(repo, {"prompt.md": "v1"}), book)
     git(repo, "checkout", "-q", "meta/s1")  # sitting on the first session's branch
     rec = improve_once("s2", root=repo, runs=repo / "runs", evaluate=Evals(repo, summary()),
-                       smoke=smoke_ok, meta=meta_writes(repo, {}), book=book)
+                       load_check=loads_ok, meta=meta_writes(repo, {}), book=book)
     assert rec["outcome"] == "no_change"
     assert Repo(repo).branch() == "meta/s1"
     assert Repo(repo).git("rev-parse", "meta/s2") == Repo(repo).git("rev-parse", "main")

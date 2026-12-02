@@ -20,7 +20,7 @@ sys.path.insert(0, str(ROOT))
 from dotenv import load_dotenv  # noqa: E402
 
 from frozen.runner.episode import TASK_RUNNER_MODEL  # noqa: E402
-from frozen.runner.eval import WORKERS, run_eval  # noqa: E402
+from frozen.runner.eval import run_eval  # noqa: E402
 from frozen.tasks.tasks import BUCKETS  # noqa: E402
 from harness.agent import Harness  # noqa: E402
 
@@ -30,7 +30,7 @@ log = logging.getLogger("eval")
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("bucket", choices=BUCKETS)
-    parser.add_argument("--workers", type=int, default=WORKERS)
+    parser.add_argument("--workers", type=int, help="default: one per task")
     parser.add_argument("--model", default=TASK_RUNNER_MODEL,
                         help="OpenRouter model id (dev override of the pinned Task Runner model)")
     parser.add_argument("--run-id", help="default: a UTC timestamp")

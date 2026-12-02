@@ -10,12 +10,14 @@ it failed there, never the numbers or the tasks).
 - Baselines (train and gate, both taken before the Meta Agent runs) are reused: an eval of
   the same harness content (`harness_hash`) on the same model is found in `runs/` instead of
   being re-run.
-- Candidate evals and the smoke run happen in subprocesses, because `frozen/` imports
+- Candidate evals and the load check happen in subprocesses, because `frozen/` imports
   `harness.agent` and the edited code has to be imported fresh.
+- Train and gate evals run at the same time (baselines, then candidates). A candidate's gate
+  result counts only if it passes train; otherwise it is dropped unrecorded.
 - Everything an iteration did is appended to `runs/meta/<session>/history.jsonl`, with its
   diff and the Meta Agent's first message next to it.
 - Langfuse: one session per iteration (`meta-<session>-it<N>`) holding the Meta Agent trace,
-  the smoke run and the evals.
+  and the evals.
 """
 
 import json
@@ -23,27 +25,27 @@ import logging
 import subprocess
 import sys
 from collections.abc import Callable, Mapping, Sequence
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 from frozen.data.recipes import RecipeBook
-from frozen.runner.check import outside_harness, static_problems, validate
+from frozen.runner.check import (data_problems, load_problems, outside_harness, static_problems,
+                                  validate)
 from frozen.runner.digest import render
 from frozen.runner.episode import TASK_RUNNER_MODEL
 from frozen.runner.eval import ROOT, RUNS, harness_hash
 from frozen.runner.gate import decide_gate, decide_train
-from frozen.tasks.tasks import load
 
 log = logging.getLogger(__name__)
 
-SMOKE_TIMEOUT = 900  # seconds
 SHOWN = (("success_rate", "success"), ("mean_action_efficiency", "action_efficiency"),
          ("mean_invalid_actions", "invalid"), ("mean_lookup_ratio", "lookup_ratio"),
          ("mean_inventory_checks", "inventory_checks"), ("mean_waste", "waste"))
 
 Evaluate = Callable[[str, str, str, Sequence[str]], dict[str, Any]]  # bucket, run_id, session, tags
-Smoke = Callable[[str, str], tuple[bool, str]]  # task_id, session -> (ok, detail)
+LoadCheck = Callable[[Path], list[str]]  # repo root -> why the harness doesn't load
 Meta = Callable[[str, str], Any]  # first_message, session -> meta_agent.agent.Submission
 
 
@@ -186,17 +188,6 @@ def eval_subprocess(bucket: str, run_id: str, session: str, tags: Sequence[str])
     return json.loads((RUNS / run_id / f"{bucket}.json").read_text())
 
 
-def smoke_subprocess(task_id: str, session: str) -> tuple[bool, str]:
-    """`python -m frozen.runner.check <task_id>`: does the harness load and play a task?"""
-    try:
-        done = subprocess.run([sys.executable, "-m", "frozen.runner.check", task_id, session],
-                              cwd=ROOT, capture_output=True, text=True, timeout=SMOKE_TIMEOUT)
-    except subprocess.TimeoutExpired:
-        return False, f"smoke run on {task_id} took over {SMOKE_TIMEOUT} s"
-    tail = (done.stderr or done.stdout)[-2000:].strip()
-    return done.returncode == 0, tail
-
-
 def meta_default(message: str, session: str) -> Any:
     """The real Meta Agent: frozen client, its own config, file tools on harness/."""
     from langfuse import propagate_attributes
@@ -219,7 +210,7 @@ def improve_once(
     root: Path = ROOT,
     runs: Path = RUNS,
     evaluate: Evaluate = eval_subprocess,
-    smoke: Smoke = smoke_subprocess,
+    load_check: LoadCheck = load_problems,
     meta: Meta = meta_default,
     book: RecipeBook | None = None,
     base: str = "main",
@@ -236,12 +227,12 @@ def improve_once(
     start = repo.branch()
     repo.checkout_branch(f"meta/{session}", base)
     try:
-        return _iterate(session, repo, runs, evaluate, smoke, meta, book)
+        return _iterate(session, repo, runs, evaluate, load_check, meta, book)
     finally:
         repo.git("checkout", start)
 
 
-def _iterate(session: str, repo: Repo, runs: Path, evaluate: Evaluate, smoke: Smoke, meta: Meta,
+def _iterate(session: str, repo: Repo, runs: Path, evaluate: Evaluate, load_check: LoadCheck, meta: Meta,
              book: RecipeBook | None) -> dict[str, Any]:
     harness_dir = repo.root / "harness"
 
@@ -261,8 +252,16 @@ def _iterate(session: str, repo: Repo, runs: Path, evaluate: Evaluate, smoke: Sm
         if run is None:
             run = evaluate(bucket, f"{session}-it{n}-baseline-{bucket}", lf_session,
                            ["baseline", f"it{n}"])
-        record["runs"][f"baseline_{bucket}"] = run["run_id"]
         return run
+
+    def candidate(bucket: str) -> dict[str, Any]:
+        return evaluate(bucket, f"{session}-it{n}-{bucket}", lf_session, ["candidate", f"it{n}"])
+
+    def both(evaluate_one: Callable[[str], dict[str, Any]]) -> tuple[dict[str, Any], dict[str, Any]]:
+        """Train and gate at the same time (each eval is its own subprocess)."""
+        with ThreadPoolExecutor(2) as pool:
+            train, gate = pool.map(evaluate_one, ("train", "gate"))
+        return train, gate
 
     def finish(outcome: str, reasons: Sequence[str] = ()) -> dict[str, Any]:
         record.update(outcome=outcome, reasons=list(reasons),
@@ -277,7 +276,8 @@ def _iterate(session: str, repo: Repo, runs: Path, evaluate: Evaluate, smoke: Sm
     try:
         # Both baselines before the Meta Agent touches anything. Usually cached: after an
         # accepted change, that iteration's candidate runs are the new harness's baselines.
-        base_train, base_gate = baseline("train"), baseline("gate")
+        base_train, base_gate = both(baseline)
+        record["runs"].update(baseline_train=base_train["run_id"], baseline_gate=base_gate["run_id"])
         record["train_before"] = metrics(base_train["summary"])
         message = first_message(render_history(history), render(base_train, book or RecipeBook()))
         (out_dir / f"it{n}.first_message.md").write_text(message)
@@ -297,23 +297,20 @@ def _iterate(session: str, repo: Repo, runs: Path, evaluate: Evaluate, smoke: Sm
             return finish("no_change")
 
         problems = [f"changed outside harness/: {p}" for p in outside_harness(changed)]
-        problems += static_problems(harness_dir)
-        if not problems:
-            ok, detail = smoke(load("train")[0].id, lf_session)
-            if not ok:
-                problems.append(f"smoke run failed: {detail}")
+        problems += data_problems(harness_dir) + static_problems(harness_dir)
+        if not problems:  # a crash while playing shows up in the train eval as `crashed`
+            problems = load_check(repo.root)
         if problems:
             return finish("rejected_check", problems)
 
         record["harness_after"] = harness_hash(harness_dir)
-        cand_train = evaluate("train", f"{session}-it{n}-train", lf_session, ["candidate", f"it{n}"])
+        cand_train, cand_gate = both(candidate)  # the gate run is used only if train passes
         record["runs"]["train"] = cand_train["run_id"]
         record["train_after"] = metrics(cand_train["summary"])
         train = decide_train(cand_train["summary"], base_train["summary"])
         if not train.passed:
             return finish("rejected_train", train.reasons)
 
-        cand_gate = evaluate("gate", f"{session}-it{n}-gate", lf_session, ["candidate", f"it{n}"])
         record["runs"]["gate"] = cand_gate["run_id"]
         # gate numbers stay in the record for us; render_history never shows them
         record["gate_private"] = {"before": metrics(base_gate["summary"]),
