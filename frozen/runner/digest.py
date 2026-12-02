@@ -2,9 +2,10 @@
 
 Text, not the run JSON: the JSON's `data` fields repeat each `message`, and the nesting
 roughly doubles the tokens. Every task is shown in full: grade, the solver's optimal plan,
-and the run, with what the model thought before each action. Each thought is cut to its last
-`REASONING_CHARS` characters (where the model settles on its action), so a model that thinks
-at length doesn't push the digest past the Meta Agent's context window.
+and the run. The model's thoughts are shown only before a failed action and after the last
+action (why it stopped), each cut to its last `REASONING_CHARS` characters (where the model
+settles on its action), so a model that thinks at length doesn't push the digest past the
+Meta Agent's context window. Langfuse keeps every thought in full.
 
 Lives in `frozen/` so the Meta Agent can't change what it is shown. Only ever rendered for
 train runs; gate and held_out results never reach the Meta Agent.
@@ -51,10 +52,10 @@ def _metrics(g: Mapping[str, Any]) -> str:
             f"total steps {g['steps']}")
 
 
-def _calls(calls: list[Mapping[str, Any]]) -> list[str]:
+def _calls(calls: list[Mapping[str, Any]], reasoning: bool = True) -> list[str]:
     out = []
     for c in calls:
-        if c.get("reasoning"):
+        if reasoning and c.get("reasoning"):
             out.append("      » " + tail(_one_line(c["reasoning"])))
         if c.get("content"):
             out.append("      said: " + _one_line(c["content"]))
@@ -63,13 +64,14 @@ def _calls(calls: list[Mapping[str, Any]]) -> list[str]:
 
 def run_lines(log_: list[Mapping[str, Any]], calls: list[Mapping[str, Any]]) -> list[str]:
     """Each action with the model calls made just before it; calls after the last action
-    (e.g. the one that said done) come at the end. Pure."""
+    (e.g. the one that said done) come at the end. Reasoning is kept only before a failed
+    action and at the end; what the model said (`content`) is always kept. Pure."""
     by_index: dict[int, list[Mapping[str, Any]]] = {}
     for c in calls:
         by_index.setdefault(c["actions_before"], []).append(c)
     out = []
     for i, e in enumerate(log_):
-        out += _calls(by_index.pop(i, []))
+        out += _calls(by_index.pop(i, []), reasoning=not e["ok"])
         mark = "✓" if e["ok"] else "✗"
         step = f"{e['step']:3}" if e["step"] > 0 else "  -"  # refused at the step cap
         out.append(f"  {step} {mark} {' '.join([e['action'], *map(str, e['args'])])} → "
@@ -95,7 +97,7 @@ def task_section(result: Mapping[str, Any], book: RecipeBook) -> list[str]:
                 g["optimal_steps"], tuple(rep["plan"]["lookups"]))
     lines += ["", "optimal plan (`?` = where a cold-start agent would look up a recipe):", "```",
               *plan_lines(plan, task["start"], book), "```",
-              "", "run (» = the model's reasoning before the action, ✗ = failed):", "```",
+              "", "run (✗ = failed; » = the model's reasoning, shown before failed actions and at the end):", "```",
               *run_lines(rep["log"], rep["model_calls"]), "```"]
     return lines
 

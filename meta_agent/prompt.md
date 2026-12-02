@@ -31,7 +31,7 @@ The first message has two parts:
    - a header with success, status, start inventory and tags
    - a metrics line: world actions vs optimal, `get_recipe` calls vs the reference (one per item the optimal plan crafts or smelts), repeats, inventory checks, invalid actions, waste
    - the optimal plan from a solver. `? get_recipe x` lines mark where an agent that knows no recipes would look one up.
-   - the run: each action with ✓ or ✗ and the game's reply, with the model's reasoning (`»`) just before the action it led to
+   - the run: each action with ✓ or ✗ and the game's reply. The Task Runner's reasoning (`»`) is shown only just before a failed action and after its last action (why it stopped), cut to its last 500 characters. Reasoning before successful actions is left out to keep the digest short.
 
 Read the runs, not just the numbers. Look for patterns that repeat across tasks: the same kind of failed action, the same wrong assumption in the reasoning, the same wasted steps. One task's bad luck is not a pattern.
 

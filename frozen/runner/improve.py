@@ -163,8 +163,20 @@ def render_history(records: Sequence[Mapping[str, Any]]) -> str:
     return "\n".join(lines).rstrip()
 
 
+# After the digest, so it's the last thing the Meta Agent reads: a long digest of Task Runner
+# reasoning made lfm-3-1.7b take itself for the Task Runner (s5: no file read, no change).
+ROLE_REMINDER = """## Your turn
+
+That is the end of the digest. The runs above were played by the Task Runner, not by you. You are \
+the Meta Agent: you don't play the game, and `get_recipe`, `craft`, `gather` and `done` are not \
+your tools. Your job is to change `harness/` so the Task Runner plays better. Look at it with \
+`list_files` and `read_file`, make one focused change with `write_file`, call `validate()`, then \
+`submit(note)`."""
+
+
 def first_message(history: str, digest: str) -> str:
-    return f"{history}\n\n## Digest of the current harness's latest training run\n\n{digest}"
+    return (f"{history}\n\n## Digest of the current harness's latest training run\n\n{digest}"
+            f"\n\n{ROLE_REMINDER}")
 
 
 # --- runs -----------------------------------------------------------------------------
