@@ -19,7 +19,7 @@ sys.path.insert(0, str(ROOT))
 
 from dotenv import load_dotenv  # noqa: E402
 
-from frozen.runner.episode import TASK_RUNNER_MODEL  # noqa: E402
+from frozen.runner.episode import TASK_RUNNER_MODEL, TASK_RUNNER_PROVIDER  # noqa: E402
 from frozen.runner.eval import run_eval  # noqa: E402
 from frozen.tasks.tasks import BUCKETS  # noqa: E402
 from harness.agent import Harness  # noqa: E402
@@ -33,6 +33,8 @@ def main() -> None:
     parser.add_argument("--workers", type=int, help="default: one per task")
     parser.add_argument("--model", default=TASK_RUNNER_MODEL,
                         help="OpenRouter model id (dev override of the pinned Task Runner model)")
+    parser.add_argument("--provider", default=TASK_RUNNER_PROVIDER,
+                        help="OpenRouter provider slug, e.g. together (dev override of the pin)")
     parser.add_argument("--run-id", help="default: a UTC timestamp")
     parser.add_argument("--session", help="Langfuse session id (default: the run id)")
     parser.add_argument("--tag", action="append", default=[], help="extra Langfuse tag; repeatable")
@@ -45,6 +47,7 @@ def main() -> None:
 
     harness = Harness.load()
     out = run_eval(args.bucket, harness, workers=args.workers, model=args.model,
+                   provider=args.provider,
                    run_id=args.run_id, session_id=args.session, tags=args.tag)
     log.info("\n%s", json.dumps(out["summary"], indent=2))
 

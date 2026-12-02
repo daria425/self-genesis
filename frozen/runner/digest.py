@@ -2,8 +2,9 @@
 
 Text, not the run JSON: the JSON's `data` fields repeat each `message`, and the nesting
 roughly doubles the tokens. Every task is shown in full: grade, the solver's optimal plan,
-and the run, with what the model thought before each action. Trim only if the Meta Agent
-gets lost in it.
+and the run, with what the model thought before each action. Each thought is cut to its last
+`REASONING_CHARS` characters (where the model settles on its action), so a model that thinks
+at length doesn't push the digest past the Meta Agent's context window.
 
 Lives in `frozen/` so the Meta Agent can't change what it is shown. Only ever rendered for
 train runs; gate and held_out results never reach the Meta Agent.
@@ -18,9 +19,16 @@ from frozen.solver.solver import Plan, items_text, plan_lines
 
 log = logging.getLogger(__name__)
 
+REASONING_CHARS = 500  # per model call, in the digest only; Langfuse keeps the full text
+
 
 def _one_line(text: str) -> str:
     return " ".join(text.split())
+
+
+def tail(text: str, limit: int = REASONING_CHARS) -> str:
+    """The last `limit` characters, marked with a leading `…` if anything was cut. Pure."""
+    return text if len(text) <= limit else "…" + text[-limit:]
 
 
 def _summary(run: Mapping[str, Any]) -> list[str]:
@@ -47,7 +55,7 @@ def _calls(calls: list[Mapping[str, Any]]) -> list[str]:
     out = []
     for c in calls:
         if c.get("reasoning"):
-            out.append("      » " + _one_line(c["reasoning"]))
+            out.append("      » " + tail(_one_line(c["reasoning"])))
         if c.get("content"):
             out.append("      said: " + _one_line(c["content"]))
     return out

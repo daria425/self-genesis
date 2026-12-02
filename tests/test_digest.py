@@ -3,7 +3,7 @@
 import pytest
 
 from frozen.data.recipes import RecipeBook
-from frozen.runner.digest import render, run_lines
+from frozen.runner.digest import REASONING_CHARS, render, run_lines
 
 
 def entry(step, action, *args, ok=True, message=None):
@@ -69,6 +69,13 @@ def test_failed_action_shows_its_reason_and_refused_actions_have_no_step():
 
 def test_multiline_reasoning_becomes_one_line():
     assert run_lines([], [call(0, "need wood\n\n  first")]) == ["      » need wood first"]
+
+
+def test_long_reasoning_keeps_only_its_end():
+    long = "x" * 600 + " so craft planks"
+    [line] = run_lines([], [call(0, long)])
+    assert line.endswith("so craft planks") and line.startswith("      » …")
+    assert len(line) == len("      » …") + REASONING_CHARS
 
 
 def test_render_shows_every_task_with_plan_metrics_and_run(book):

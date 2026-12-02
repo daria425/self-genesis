@@ -7,7 +7,7 @@ import pytest
 
 from meta_agent.agent import Config, FileTools, PathError, run
 
-CONFIG = Config(model="m", temperature=0, reasoning_effort="high", max_turns=4)
+CONFIG = Config(model="m", provider="p", temperature=0, reasoning_effort="high", max_turns=4)
 
 
 @pytest.fixture

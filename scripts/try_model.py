@@ -20,7 +20,7 @@ sys.path.insert(0, str(ROOT))
 from dotenv import load_dotenv  # noqa: E402
 from langfuse import get_client  # noqa: E402
 
-from frozen.runner.episode import TASK_RUNNER_MODEL, run_episode  # noqa: E402
+from frozen.runner.episode import TASK_RUNNER_MODEL, TASK_RUNNER_PROVIDER, run_episode  # noqa: E402
 from harness.agent import Harness, Task  # noqa: E402
 
 log = logging.getLogger("try_model")
@@ -31,6 +31,8 @@ def main() -> None:
     parser.add_argument("target", help="item to make, e.g. golden_carrot")
     parser.add_argument("--model", default=TASK_RUNNER_MODEL,
                         help="OpenRouter model id (dev override of the pinned Task Runner model)")
+    parser.add_argument("--provider", default=TASK_RUNNER_PROVIDER,
+                        help="OpenRouter provider slug, e.g. together (dev override of the pin)")
     args = parser.parse_args()
 
     load_dotenv(ROOT / ".env")
@@ -39,8 +41,8 @@ def main() -> None:
 
     harness = Harness.load()
 
-    log.info("model=%s target=%s", args.model, args.target)
-    ep = run_episode(Task(args.target), harness, model=args.model)
+    log.info("model=%s provider=%s target=%s", args.model, args.provider, args.target)
+    ep = run_episode(Task(args.target), harness, model=args.model, provider=args.provider)
     for n, turn in enumerate(ep.run.turns, 1):
         thought = " ".join((turn.reasoning or "").split())[-120:]
         log.info("%3d. %-40s | ...%s", n, turn.action or turn.reply, thought)

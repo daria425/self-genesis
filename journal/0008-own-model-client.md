@@ -123,3 +123,13 @@ With the client in place, the v0 config (`json_schema`) failed preflight. Option
 ### Risks
 
 - OpenRouter's `supported_parameters` lists can be wrong or change. Mitigation: preflight plus `require_parameters`, and a live smoke run after any config change.
+
+## Revision 2026-12-02: one pinned provider, and the switch to lfm-3-1.7b
+
+- **Provider pin.** Every call names one provider: `provider: {only: [slug], allow_fallbacks: false, require_parameters: true}`. The preflight checks only that provider's endpoints, and a call served by anyone else is `infra`. Why: the same model behaves differently per provider. qwen3.5-9b on PrimeIntellect wrote every tool call into its reasoning and never returned one (4/4 `unparseable`); on Together the calls were parsed. Speed differs per provider too. The Task Runner's pin is `TASK_RUNNER_PROVIDER` next to `TASK_RUNNER_MODEL` (frozen); the Meta Agent's is `provider` in `meta_agent/config.yaml`. Eval reports record the provider, and cached baselines match on it.
+- **Model.** Daria wants a dumber, faster model that can be LoRA-tuned later, with reasoning, tool calls, temperature and a large context. Probe (golden_carrot + glowstone, 2 runs each):
+  - `qwen/qwen3.7-flash` (Alibaba): 4/4, ~1.2 s per call.
+  - `qwen/qwen3.5-9b`: PrimeIntellect 0/4 (unparseable); Together 2/4. Fast (~0.6 s per turn), but one run looped in its reasoning to the token limit (912 s).
+  - `liquid/lfm-3-1.7b` (Liquid, 262k context): 2/4. Solves glowstone wastefully, flails on golden_carrot (guesses resource names, forgets the table, gives up with `done()`). ~400 tok/s but 700–1,800 reasoning tokens per call, so ~4 s per call. No reasoning loops.
+  - Chosen: **lfm-3-1.7b on Liquid** for both the Task Runner and the Meta Agent. Runs from before the switch aren't comparable.
+- **Digest.** lfm reasons 20–30× more per call than qwen3.7, which would have put the digest well past its 262k context. Each thought in the digest is now cut to its last 500 characters (`REASONING_CHARS` in `frozen/runner/digest.py`); Langfuse keeps the full text.

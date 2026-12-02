@@ -34,7 +34,7 @@ from frozen.data.recipes import RecipeBook
 from frozen.runner.check import (data_problems, load_problems, outside_harness, static_problems,
                                   validate)
 from frozen.runner.digest import render
-from frozen.runner.episode import TASK_RUNNER_MODEL
+from frozen.runner.episode import TASK_RUNNER_MODEL, TASK_RUNNER_PROVIDER
 from frozen.runner.eval import ROOT, RUNS, harness_hash
 from frozen.runner.gate import decide_gate, decide_train
 
@@ -170,11 +170,13 @@ def first_message(history: str, digest: str) -> str:
 # --- runs -----------------------------------------------------------------------------
 
 def find_run(bucket: str, version: str, runs: Path = RUNS,
-             model: str = TASK_RUNNER_MODEL) -> dict[str, Any] | None:
-    """The latest eval of this harness content on this bucket and model, if any."""
+             model: str = TASK_RUNNER_MODEL,
+             provider: str = TASK_RUNNER_PROVIDER) -> dict[str, Any] | None:
+    """The latest eval of this harness content on this bucket, model and provider, if any."""
     for path in sorted(runs.glob(f"*/{bucket}.json"), reverse=True):
         run = json.loads(path.read_text())
-        if run.get("harness_hash") == version and run.get("model") == model:
+        if (run.get("harness_hash"), run.get("model"), run.get("provider")) == (
+                version, model, provider):
             return run
     return None
 

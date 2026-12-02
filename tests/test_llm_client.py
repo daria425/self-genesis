@@ -12,13 +12,14 @@ from frozen.llm.client import (
     UnsupportedParameters,
     backoff,
     classify,
+    is_provider,
     missing_parameters,
     parse_body,
-    request_body,
     required_parameters,
 )
 
 MODEL = "qwen/qwen3.7-flash"
+PROVIDER = "alibaba"
 MESSAGES = [{"role": "user", "content": "hi"}]
 
 
@@ -76,7 +77,7 @@ def test_backoff_honours_retry_after_seconds_capped_else_doubles():
 def test_503_then_200_succeeds_after_one_retry():
     script = Script(httpx.Response(503), httpx.Response(200, json=ok_body("hello")))
     sleeps = []
-    out = chat(script, sleeps)(MESSAGES, model=MODEL)
+    out = chat(script, sleeps)(MESSAGES, model=MODEL, provider=PROVIDER)
     assert out.error is None and out.content == "hello"
     assert len(script.requests) == 2 and sleeps == [1.0]
 
@@ -85,20 +86,20 @@ def test_429_waits_for_retry_after():
     script = Script(httpx.Response(429, headers={"retry-after": "5"}),
                     httpx.Response(200, json=ok_body()))
     sleeps = []
-    chat(script, sleeps)(MESSAGES, model=MODEL)
+    chat(script, sleeps)(MESSAGES, model=MODEL, provider=PROVIDER)
     assert sleeps == [5.0]
 
 
 def test_retries_run_out_as_infra():
     script = Script(*[httpx.Response(503, text="busy")] * (MAX_RETRIES + 1))
-    out = chat(script)(MESSAGES, model=MODEL)
+    out = chat(script)(MESSAGES, model=MODEL, provider=PROVIDER)
     assert out.error_kind == "infra" and "503" in out.error
     assert len(script.requests) == MAX_RETRIES + 1
 
 
 def test_connection_error_is_retried():
     script = Script(httpx.ConnectError("reset"), httpx.Response(200, json=ok_body()))
-    assert chat(script)(MESSAGES, model=MODEL).error is None
+    assert chat(script)(MESSAGES, model=MODEL, provider=PROVIDER).error is None
 
 
 BUDGET_402 = '{"error":{"code":402,"message":"in_flight_budget_exhausted"}}'
@@ -108,57 +109,54 @@ def test_in_flight_budget_402_is_waited_out_beyond_the_retry_limit():
     script = Script(*[httpx.Response(402, text=BUDGET_402, headers={"retry-after": "3"})]
                     * (MAX_RETRIES + 2), httpx.Response(200, json=ok_body()))
     sleeps = []
-    assert chat(script, sleeps)(MESSAGES, model=MODEL).error is None
+    assert chat(script, sleeps)(MESSAGES, model=MODEL, provider=PROVIDER).error is None
     assert sleeps == [3.0] * (MAX_RETRIES + 2)
 
 
 def test_in_flight_budget_waits_run_out_as_infra():
     script = Script(*[httpx.Response(402, text=BUDGET_402)] * (MAX_BUDGET_WAITS + 1))
-    out = chat(script)(MESSAGES, model=MODEL)
+    out = chat(script)(MESSAGES, model=MODEL, provider=PROVIDER)
     assert out.error_kind == "infra" and len(script.requests) == MAX_BUDGET_WAITS + 1
 
 
 def test_other_402_fails_at_once():
     script = Script(httpx.Response(402, text='{"error":{"message":"weight_exceeds_budget"}}'))
-    out = chat(script)(MESSAGES, model=MODEL)
+    out = chat(script)(MESSAGES, model=MODEL, provider=PROVIDER)
     assert out.error_kind == "infra" and len(script.requests) == 1
 
 
 def test_timeout_is_never_retried():
     script = Script(httpx.ReadTimeout("slow"), httpx.Response(200, json=ok_body()))
-    out = chat(script)(MESSAGES, model=MODEL)
+    out = chat(script)(MESSAGES, model=MODEL, provider=PROVIDER)
     assert out.error_kind == "timeout"
     assert len(script.requests) == 1
 
 
 def test_other_4xx_is_infra_at_once_with_the_body():
     script = Script(httpx.Response(404, text="No endpoints found"))
-    out = chat(script)(MESSAGES, model=MODEL)
+    out = chat(script)(MESSAGES, model=MODEL, provider=PROVIDER)
     assert out.error_kind == "infra" and "No endpoints found" in out.error
     assert len(script.requests) == 1
 
 
 # --- request body -------------------------------------------------------------
 
-def test_require_parameters_is_forced_even_if_caller_disables_it():
-    body = request_body(MESSAGES, {"model": MODEL, "provider": {"sort": "price",
-                                                                "require_parameters": False}})
-    assert body["provider"] == {"sort": "price", "require_parameters": True}
-
-
-def test_sent_body_carries_params_messages_and_forced_routing():
+def test_pinned_provider_is_the_only_one_and_require_parameters_is_forced():
     script = Script(httpx.Response(200, json=ok_body()))
-    chat(script)(MESSAGES, model=MODEL, temperature=0, tools=[{"type": "function"}])
+    chat(script)(MESSAGES, model=MODEL, provider=PROVIDER, temperature=0,
+                 tools=[{"type": "function"}])
     sent = json.loads(script.requests[0].content)
     assert sent == {"model": MODEL, "temperature": 0, "tools": [{"type": "function"}],
-                    "messages": MESSAGES, "provider": {"require_parameters": True}}
+                    "messages": MESSAGES,
+                    "provider": {"only": [PROVIDER], "allow_fallbacks": False,
+                                 "require_parameters": True}}
 
 
 # --- response checks ----------------------------------------------------------
 
 def test_parse_body_keeps_reply_tool_calls_reasoning_and_who_served_it():
     call = {"id": "c1", "type": "function", "function": {"name": "craft", "arguments": "{}"}}
-    out = parse_body(ok_body(None, tool_calls=[call], reasoning="hmm"), MODEL)
+    out = parse_body(ok_body(None, tool_calls=[call], reasoning="hmm"), MODEL, PROVIDER)
     assert out.error is None
     assert out.tool_calls == (call,) and out.reasoning == "hmm" and out.content is None
     assert (out.provider, out.model, out.finish_reason) == ("Alibaba", MODEL, "stop")
@@ -168,17 +166,18 @@ def test_parse_body_keeps_reply_tool_calls_reasoning_and_who_served_it():
     ({"model": MODEL, "choices": []}, "no choices"),
     ({"error": {"code": 502, "message": "upstream"}}, "upstream"),
     (ok_body(model="qwen/other"), "served model"),
+    ({**ok_body(), "provider": "DeepInfra"}, "pinned 'alibaba'"),
     ({**ok_body(), "choices": [{"error": {"message": "boom"}, "message": {}}]}, "boom"),
     ([], "not a JSON object"),
 ])
 def test_bad_200_bodies_are_infra(body, needle):
-    out = parse_body(body, MODEL)
+    out = parse_body(body, MODEL, PROVIDER)
     assert out.error_kind == "infra" and needle in out.error
 
 
 # --- preflight ----------------------------------------------------------------
 
-ALIBABA = {"provider_name": "Alibaba", "supported_parameters": [
+ALIBABA = {"provider_name": "Alibaba", "tag": "alibaba", "supported_parameters": [
     "reasoning", "max_tokens", "temperature", "response_format", "tools", "tool_choice"]}
 
 
@@ -189,7 +188,7 @@ ALIBABA = {"provider_name": "Alibaba", "supported_parameters": [
      {"response_format", "structured_outputs"}),
     ({"model": MODEL, "tools": [], "tool_choice": "required", "reasoning": {"effort": "medium"}},
      {"tools", "tool_choice", "reasoning"}),
-    ({"model": MODEL, "provider": {"sort": "price"}}, set()),
+    ({"model": MODEL, "provider": PROVIDER}, set()),
 ])
 def test_required_parameters(params, needed):
     assert required_parameters(params) == needed
@@ -212,11 +211,36 @@ def test_check_supported_rejects_json_schema_without_structured_outputs():
     script = Script(endpoints_response(ALIBABA))
     with pytest.raises(UnsupportedParameters, match="structured_outputs"):
         chat(script).check_supported(
-            {"model": MODEL, "response_format": {"type": "json_schema", "json_schema": {}}})
+            {"model": MODEL, "provider": PROVIDER,
+             "response_format": {"type": "json_schema", "json_schema": {}}})
     assert script.requests[0].url.path == f"/api/v1/models/{MODEL}/endpoints"
 
 
 def test_check_supported_accepts_json_object():
     script = Script(endpoints_response(ALIBABA))
     chat(script).check_supported(
-        {"model": MODEL, "temperature": 0, "response_format": {"type": "json_object"}})
+        {"model": MODEL, "provider": PROVIDER, "temperature": 0,
+         "response_format": {"type": "json_object"}})
+
+
+def test_check_supported_looks_only_at_the_pinned_provider():
+    other = {"provider_name": "DeepInfra", "tag": "deepinfra/bf16",
+             "supported_parameters": ["temperature", "tools", "reasoning"]}
+    script = Script(endpoints_response(other, {**ALIBABA, "supported_parameters": []}))
+    with pytest.raises(UnsupportedParameters, match="temperature"):
+        chat(script).check_supported({"model": MODEL, "provider": PROVIDER, "temperature": 0})
+    script = Script(endpoints_response(other))
+    with pytest.raises(UnsupportedParameters, match="no endpoint from provider 'alibaba'"):
+        chat(script).check_supported({"model": MODEL, "provider": PROVIDER, "temperature": 0})
+    script = Script(endpoints_response(other))  # a variant tag still counts as its provider
+    chat(script).check_supported({"model": MODEL, "provider": "deepinfra", "temperature": 0})
+
+
+@pytest.mark.parametrize("served, provider, ok", [
+    ("Alibaba", "alibaba", True),
+    ("Amazon Bedrock", "amazon-bedrock", True),
+    ("DeepInfra", "alibaba", False),
+    (None, "alibaba", False),
+])
+def test_is_provider_matches_served_name_to_slug(served, provider, ok):
+    assert is_provider(served, provider) is ok

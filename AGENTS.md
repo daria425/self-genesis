@@ -108,7 +108,7 @@ This is a collaboration, not a hand-the-keys-over build.
 ## Tech details
 
 - Language: Python. `uv` for packages, `pytest` for tests.
-- Model access: OpenRouter, using a mid-tier non-frontier model (to be chosen when v0 is built). The Task Runner and the Meta Agent use the same model.
+- Model access: OpenRouter, with one pinned provider per model. A deliberately small, fast, open-weight model (so it can be LoRA-tuned later): `liquid/lfm-3-1.7b` on Liquid since 2026-12-02 (qwen3.7-flash before; see `journal/0008`). The Task Runner and the Meta Agent use the same model.
 - Recipe data: a vendored snapshot of misode/mcmeta, normalised into our own format (see `journal/0001`). Accuracy to real Minecraft is not the priority.
   - https://github.com/misode/mcmeta/tree/data-json/data/minecraft/recipe
 - Solver: ILP via `pulp`, solved with HiGHS (`highspy`) (see `journal/0003`).

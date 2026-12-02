@@ -106,6 +106,7 @@ TOOLS = [
 @dataclass(frozen=True)
 class Config:
     model: str
+    provider: str  # OpenRouter provider slug, pinned
     temperature: float
     reasoning_effort: str
     max_turns: int
@@ -115,7 +116,8 @@ class Config:
         return cls(**yaml.safe_load(path.read_text()))
 
     def params(self) -> dict[str, Any]:
-        return {"model": self.model, "temperature": self.temperature, "tools": TOOLS,
+        return {"model": self.model, "provider": self.provider,
+                "temperature": self.temperature, "tools": TOOLS,
                 "reasoning": {"effort": self.reasoning_effort}}
 
 

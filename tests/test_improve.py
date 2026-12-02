@@ -7,6 +7,7 @@ from types import SimpleNamespace
 import pytest
 
 from frozen.data.recipes import RecipeBook
+from frozen.runner.episode import TASK_RUNNER_MODEL, TASK_RUNNER_PROVIDER
 from frozen.runner.eval import harness_hash
 from frozen.runner.improve import Repo, find_run, improve_once, is_perfect, render_history
 
@@ -53,7 +54,7 @@ class Evals:
         self.calls.append((bucket, run_id, tuple(tags)))
         changed = harness_hash(self.root / "harness") != self.base
         return {"run_id": run_id, "bucket": bucket, "model": "qwen/qwen3.7-flash",
-                "summary": self.cand[bucket] if changed else summary(), "results": []}
+                "provider": "alibaba", "summary": self.cand[bucket] if changed else summary(), "results": []}
 
 
 def meta_writes(root, files, note="Fewer inventory checks; torch, lantern; invalid down."):
@@ -156,7 +157,8 @@ def test_second_iteration_sees_the_first_and_reuses_cached_baselines(repo, book)
         path = repo / "runs" / f"cached-{bucket}" / f"{bucket}.json"
         path.parent.mkdir(parents=True)
         path.write_text(json.dumps({"run_id": f"cached-{bucket}", "bucket": bucket, "harness_hash": version,
-                                    "model": "qwen/qwen3.7-flash", "summary": summary(),
+                                    "model": TASK_RUNNER_MODEL, "provider": TASK_RUNNER_PROVIDER,
+                                    "summary": summary(),
                                     "results": []}))
     evals = Evals(repo, summary(eff=0.70))
     meta2 = meta_writes(repo, {"prompt.md": "nope again"}, note="second idea")
@@ -183,13 +185,16 @@ def test_dirty_working_tree_is_refused(repo, book):
         run_once(repo, Evals(repo, summary()), meta_writes(repo, {}), book)
 
 
-def test_find_run_matches_harness_content_and_model(tmp_path):
-    for run_id, version, model in [("a", "h1", "qwen/qwen3.7-flash"), ("b", "h1", "other"),
-                                   ("c", "h2", "qwen/qwen3.7-flash")]:
+def test_find_run_matches_harness_content_model_and_provider(tmp_path):
+    q = "qwen/qwen3.7-flash"
+    for run_id, version, model, provider in [("a", "h1", q, "alibaba"), ("b", "h1", "other", "alibaba"),
+                                             ("c", "h2", q, "alibaba"), ("d", "h1", q, "together"),
+                                             ("e", "h1", q, None)]:  # e: from before the pin
         (tmp_path / run_id).mkdir()
         (tmp_path / run_id / "train.json").write_text(json.dumps(
-            {"run_id": run_id, "harness_hash": version, "model": model}))
-    assert find_run("train", "h1", tmp_path)["run_id"] == "a"
+            {"run_id": run_id, "harness_hash": version, "model": model, "provider": provider}))
+    assert find_run("train", "h1", tmp_path, q, "alibaba")["run_id"] == "a"
+    assert find_run("train", "h1", tmp_path, q, "together")["run_id"] == "d"
     assert find_run("train", "h3", tmp_path) is None
 
 

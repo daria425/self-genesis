@@ -1,14 +1,16 @@
 """Our own OpenRouter chat client (ADR-0008).
 
 It lives in `frozen/`, so the Meta Agent can't change timeouts, retries, routing or the
-checks on what served a call. The caller picks the model (for the Task Runner, the runner
-pins it: `frozen.runner.episode.TASK_RUNNER_MODEL`), the messages and the
-request parameters.
+checks on what served a call. The caller picks the model and its provider (for the Task
+Runner, the runner pins both: `frozen.runner.episode.TASK_RUNNER_MODEL` and
+`TASK_RUNNER_PROVIDER`), the messages and the request parameters.
 
 Every call either uses exactly the parameters asked for or fails with a clear reason:
-- `provider.require_parameters` is forced on every request
-- `check_supported` fails before a run if no endpoint supports the parameters
-- the served model must be the requested one
+- one provider is pinned on every request (`provider.only`, no fallbacks), so speed and
+  behaviour don't change with OpenRouter's routing; `provider.require_parameters` is forced
+- `check_supported` fails before a run if the pinned provider's endpoints don't support the
+  parameters
+- the served model and provider must be the requested ones
 - a timeout is never retried; 429, 502-504 and connection errors are retried at most twice
 - 402 `in_flight_budget_exhausted` (too much in flight for the account balance) is waited out,
   up to `MAX_BUDGET_WAITS` times: it clears as other calls finish. Other 402s fail.
@@ -57,7 +59,7 @@ class Completion:
 
 
 class UnsupportedParameters(Exception):
-    """No endpoint of the model supports every parameter we would send."""
+    """No endpoint of the model's pinned provider supports every parameter we would send."""
 
 
 def classify(outcome: int | BaseException, body: str = "") -> Literal["retry", "wait", "timeout", "infra"]:
@@ -107,8 +109,21 @@ def missing_parameters(needed: set[str], endpoints: list[dict[str, Any]]) -> set
     return min(gaps, key=len) if gaps else needed
 
 
-def parse_body(body: Any, requested_model: str) -> Completion:
-    """A 200 response body -> Completion. Missing choices or a different model is infra."""
+def serves(endpoint_tag: str, provider: str) -> bool:
+    """Whether an endpoint (its OpenRouter `tag`, e.g. `deepinfra/bf16`) belongs to `provider`
+    (a slug, e.g. `deepinfra`)."""
+    return endpoint_tag.split("/")[0] == provider
+
+
+def is_provider(served_name: str | None, provider: str) -> bool:
+    """Whether the provider name in a response (e.g. `Amazon Bedrock`) is the slug we pinned
+    (`amazon-bedrock`)."""
+    return served_name is not None and served_name.lower().replace(" ", "-") == provider
+
+
+def parse_body(body: Any, requested_model: str, requested_provider: str) -> Completion:
+    """A 200 response body -> Completion. Missing choices or a different model or provider is
+    infra."""
     if not isinstance(body, dict):
         return Completion(error=f"response is not a JSON object: {body!r}", error_kind="infra")
     provider, model = body.get("provider"), body.get("model")
@@ -119,6 +134,9 @@ def parse_body(body: Any, requested_model: str) -> Completion:
                           error_kind="infra", provider=provider, model=model, usage=usage)
     if model != requested_model:
         return Completion(error=f"served model {model!r}, requested {requested_model!r}",
+                          error_kind="infra", provider=provider, model=model, usage=usage)
+    if not is_provider(provider, requested_provider):
+        return Completion(error=f"served by {provider!r}, pinned {requested_provider!r}",
                           error_kind="infra", provider=provider, model=model, usage=usage)
     choice = choices[0]
     if choice.get("error"):
@@ -137,13 +155,16 @@ def parse_body(body: Any, requested_model: str) -> Completion:
 
 
 def request_body(messages: list[dict], params: Mapping[str, Any]) -> dict[str, Any]:
-    """The JSON we POST. `provider.require_parameters` is always true, whatever was passed."""
-    provider = {**(params.get("provider") or {}), "require_parameters": True}
+    """The JSON we POST. `params["provider"]` is a provider slug; only that provider may serve
+    the call, and it must support every parameter."""
+    provider = {"only": [params["provider"]], "allow_fallbacks": False,
+                "require_parameters": True}
     return {**params, "messages": messages, "provider": provider}
 
 
 class OpenRouterChat:
-    """Callable chat client: `chat(messages, model=..., temperature=..., ...) -> Completion`."""
+    """Callable chat client: `chat(messages, model=..., provider=..., temperature=..., ...)
+    -> Completion`. `provider` is an OpenRouter provider slug, e.g. `liquid`."""
 
     def __init__(
         self,
@@ -164,16 +185,21 @@ class OpenRouterChat:
         self._sleep = sleep
 
     def check_supported(self, params: Mapping[str, Any]) -> None:
-        """Raise UnsupportedParameters unless some endpoint of `params["model"]` takes them all."""
-        model = params["model"]
+        """Raise UnsupportedParameters unless some endpoint of `params["model"]` from the pinned
+        `params["provider"]` takes them all."""
+        model, provider = params["model"], params["provider"]
         response = self._http.get(f"/models/{model}/endpoints")
         response.raise_for_status()
-        endpoints = response.json()["data"]["endpoints"]
+        endpoints = [e for e in response.json()["data"]["endpoints"]
+                     if serves(e.get("tag") or "", provider)]
+        if not endpoints:
+            raise UnsupportedParameters(f"{model}: no endpoint from provider {provider!r}")
         needed = required_parameters(params)
         missing = missing_parameters(needed, endpoints)
         if missing is not None:
             raise UnsupportedParameters(
-                f"{model}: no endpoint supports {sorted(needed)}; missing {sorted(missing)}")
+                f"{model} on {provider}: no endpoint supports {sorted(needed)}; "
+                f"missing {sorted(missing)}")
 
     def __call__(self, messages: list[dict], **params: Any) -> Completion:
         model = params["model"]
@@ -185,7 +211,7 @@ class OpenRouterChat:
             metadata={k: v for k, v in params.items()
                       if k != "model" and not isinstance(v, (str, int, float, bool))},
         ) as generation:
-            completion = self._send(request_body(messages, params), model)
+            completion = self._send(request_body(messages, params), model, params["provider"])
             generation.update(
                 output={"content": completion.content, "tool_calls": list(completion.tool_calls),
                         "reasoning": completion.reasoning},
@@ -197,7 +223,7 @@ class OpenRouterChat:
             )
         return completion
 
-    def _send(self, body: dict[str, Any], model: str) -> Completion:
+    def _send(self, body: dict[str, Any], model: str, provider: str) -> Completion:
         """POST with the retry policy. Returns after success, a timeout, or a final failure."""
         attempt = waits = 0
         while True:
@@ -208,7 +234,7 @@ class OpenRouterChat:
             else:
                 if response.status_code == 200:
                     try:
-                        return parse_body(response.json(), model)
+                        return parse_body(response.json(), model, provider)
                     except ValueError as e:
                         return Completion(error=f"invalid JSON body: {e}", error_kind="infra")
                 verdict = classify(response.status_code, response.text)
