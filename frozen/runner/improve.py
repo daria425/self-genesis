@@ -113,6 +113,13 @@ def metrics(summary: Mapping[str, Any] | None) -> dict[str, Any] | None:
     return None if summary is None else {short: summary.get(key) for key, short in SHOWN}
 
 
+def is_perfect(record: Mapping[str, Any]) -> bool:
+    """Whether the harness this iteration leaves behind scores perfectly on train: every task
+    succeeds, at optimal action efficiency, with no invalid actions. Nothing left to gain."""
+    m = record.get("train_after") if record.get("outcome") == "accepted" else record.get("train_before")
+    return bool(m) and m["success"] == 1.0 and (m["action_efficiency"] or 0) >= 1.0 and m["invalid"] == 0
+
+
 def _metrics_line(before: Mapping[str, Any] | None, after: Mapping[str, Any] | None) -> str:
     if before is None:
         return ""

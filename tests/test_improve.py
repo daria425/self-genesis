@@ -8,7 +8,7 @@ import pytest
 
 from frozen.data.recipes import RecipeBook
 from frozen.runner.eval import harness_hash
-from frozen.runner.improve import Repo, find_run, improve_once, render_history
+from frozen.runner.improve import Repo, find_run, improve_once, is_perfect, render_history
 
 
 def summary(success=1.0, eff=0.70, invalid=6.0):
@@ -192,3 +192,16 @@ def test_history_shows_reasons_for_check_and_train_only():
     assert "why: harness/a.py:1: imports frozen" in text
     assert "### Attempt 2 · KEPT" in text and "training: success 1.0 → 1.0" in text
     assert "why: action_efficiency" not in text
+
+
+def test_is_perfect_looks_at_the_harness_the_iteration_leaves_behind():
+    perfect = {"success": 1.0, "action_efficiency": 1.0, "invalid": 0}
+    flawed = {"success": 1.0, "action_efficiency": 0.95, "invalid": 0}
+    assert is_perfect({"outcome": "accepted", "train_before": flawed, "train_after": perfect})
+    # a reverted candidate's numbers don't count: the harness is still the old one
+    assert not is_perfect({"outcome": "rejected_gate", "train_before": flawed, "train_after": perfect})
+    assert is_perfect({"outcome": "no_change", "train_before": perfect})
+    assert not is_perfect({"outcome": "accepted", "train_before": perfect,
+                           "train_after": {**perfect, "invalid": 0.03}})
+    assert not is_perfect({"outcome": "runner_error"})  # crashed before any baseline
+    assert not is_perfect({"outcome": "no_change", "train_before": {**perfect, "action_efficiency": None}})

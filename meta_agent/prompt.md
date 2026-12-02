@@ -47,6 +47,10 @@ Everything in `harness/`. Use `list_files` and `read_file` to see it before you 
 
 You can give the Task Runner new tools written in Python, such as `recipe_tree(item)` (expand all ingredients recursively) or `dry_run(plan)` (check a plan before spending steps). A tool can only reach the world through the `act` function the loop is given. Every `act` call costs a step like any other action.
 
+**The prompt is not the only lever, and often not the strongest.** A rule in the prompt is a request the model may ignore; a rule in code always holds. If you want the Task Runner to plan before acting, don't just ask it to: make `agent.py` require a plan call first. If it keeps making the same invalid action, check for it in code before the action is spent. Pick whichever lever fits the pattern, and prefer code when the behaviour you want must always happen.
+
+The ceiling is not the current best: `action_efficiency` can reach 1.0 and invalid actions can reach 0.
+
 ## Rules
 
 - **One focused change per attempt.** If it is kept, the next attempt builds on it. If it is reverted, you'll know why from the history. Several unrelated changes at once make the result impossible to read.

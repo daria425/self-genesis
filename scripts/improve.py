@@ -21,7 +21,7 @@ sys.path.insert(0, str(ROOT))
 from dotenv import load_dotenv  # noqa: E402
 from langfuse import get_client  # noqa: E402
 
-from frozen.runner.improve import improve_once  # noqa: E402
+from frozen.runner.improve import improve_once, is_perfect  # noqa: E402
 
 log = logging.getLogger("improve")
 
@@ -32,7 +32,8 @@ def main() -> None:
     parser.add_argument("--base", default="main",
                         help="branch a new session starts from (ignored once meta/<session> exists)")
     parser.add_argument("-n", "--iterations", type=int, default=1,
-                        help="iterations to run in a row; each sees the ones before it")
+                        help="iterations to run in a row; each sees the ones before it. Stops early "
+                             "once the harness is perfect on train")
     args = parser.parse_args()
 
     load_dotenv(ROOT / ".env")
@@ -47,6 +48,9 @@ def main() -> None:
         outcomes.append(f"it{record['iteration']}: {record['outcome']}")
         log.info("\n%s", json.dumps(record, indent=2))
         log.info("iteration %d/%d done: %s", i, args.iterations, record["outcome"])
+        if is_perfect(record):
+            log.info("train is perfect (success 1, action_efficiency 1, invalid 0): stopping")
+            break
     log.info("session %s: %s", args.session, ", ".join(outcomes))
 
 
