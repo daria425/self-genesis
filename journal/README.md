@@ -12,3 +12,4 @@
 | [0008](0008-own-model-client.md) | Our own model client for OpenRouter | accepted | 2026-11-29 |
 | [0009](0009-task-runner-tool-calls.md) | Task Runner turns are native tool calls | accepted | 2026-11-29 |
 | [0010](0010-v0-meta-agent-iteration.md) | v0 Meta Agent and one improvement iteration | proposed | 2026-12-01 |
+| [0011](0011-meta-agent-model.md) | Meta Agent on qwen3.7-flash, Task Runner on lfm-3-1.7b | accepted | 2026-12-04 |

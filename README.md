@@ -5,10 +5,10 @@ In other words, can Qwen 3.7 outperform Opus when tasked with **optimally** craf
 
 ## How it works
 
-- **Task Runner:** qwen3.7-flash plays a crafting task in a small Minecraft-style sim (`get_recipe`, `gather`, `craft`, `smelt`, `inventory`), driven by the harness in `harness/` (prompt, tools, control loop, config).
+- **Task Runner:** lfm-3-1.7b (qwen3.7-flash until s4) plays a crafting task in a small Minecraft-style sim (`get_recipe`, `gather`, `craft`, `smelt`, `inventory`), driven by the harness in `harness/` (prompt, tools, control loop, config).
 - **Grader:** code-based, reads only the final inventory and the action log. An ILP solver gives the optimal plan, so a run is scored on success, **action efficiency** (optimal world actions ÷ actions taken), invalid actions, lookups and waste.
-- **Meta Agent:** the same qwen model. It reads a digest of the last training run plus the history of its earlier attempts, edits `harness/`, checks its work with `validate()`, and submits.
-- **Gate:** a change is kept only if it is better on the 30 training tasks beyond measured noise margins, and no worse on 19 held-back tasks it never sees. Kept changes commit to a `meta/<session>` branch; everything else is reverted.
+- **Meta Agent:** qwen3.7-flash (from s10; lfm in s5–s9, the same model as the Task Runner before that). One conversation per session: it reads a digest of the baseline's training run, edits `harness/`, checks its work with `validate()`, and submits. Each submit is scored and the result comes back into the same conversation, so it builds on what it saw.
+- **Best so far:** a submit becomes the session's best if it succeeds on more of the 30 training tasks (or as many, more efficiently) and on no fewer of the 19 held-back tasks it never sees. Nothing is reverted: every submit is committed to `meta/<session>`, and `best/<session>` points at the best. (s1–s7 used a keep-or-revert gate with noise margins instead.)
 
 ## Results so far
 
@@ -32,9 +32,9 @@ What we've seen the Meta Agent do:
 
 **Speed:** an iteration took 7–19 min (6 iterations ≈ 80 min). Running every task at once, and train and held-back evals together, cut both evals to ~3 min.
 
-## All sessions (s1–s7)
+## All sessions (s1–s9)
 
-The Task Runner and the Meta Agent always use the same model. s1–s4 used qwen3.7-flash (Alibaba). From s5 on, both use **lfm-3-1.7b (Liquid)**, a much smaller model picked to see whether a dumber model can still improve itself. Every session starts from `main`'s bare harness. Metrics are success / action efficiency / invalid actions per task. Held-back numbers exist only for iterations that passed train.
+Until s9 the Task Runner and the Meta Agent used the same model. s1–s4 used qwen3.7-flash (Alibaba). s5–s9 used **lfm-3-1.7b (Liquid)** for both, a much smaller model picked to see whether a dumber model can still improve itself. From s8 a session is one conversation (rows are submits, not iterations), and the result is judged against the session's best. Every session starts from `main`'s bare harness. Metrics are success / action efficiency / invalid actions per task. Held-back numbers exist only for iterations that passed train.
 
 | Session | Model · Meta Agent temp · digest | It | What the Meta Agent tried | Outcome | Train | Held-back |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -63,6 +63,10 @@ The Task Runner and the Meta Agent always use the same model. s1–s4 used qwen3
 | s7 | lfm · 0.1 · as s6 | 1 | every write used a `harness/` path and was refused; still described a change | no change | – | – |
 | | | 2 | prompt: checklist; Task Runner temp → 0.3 | rejected (train: efficiency, invalid) | 0.30 / 0.499 / 16.4 | – |
 | | | 3 | Task Runner temp → 0.3, reasoning effort → high | rejected (train: success) | 0.241 / 0.796 / 12.4 | – |
+| s8 | lfm · 0.1 · as s6, one conversation | 1 | prompt: pickaxe tiers, fuel, gather only raw resources | **new best** | 0.643 / 0.696 / 10.8 | 0.667 / 0.500 / 12.3 |
+| | | – | (ran out of OpenRouter credits) | Meta Agent error | – | – |
+| s9 | lfm · 0.1 · as s8 | 1 | prompt: "Minecraft basics" (tiers, fuel, logs → planks, crafting table); `config.yaml` pasted on top | **new best** | **0.733 / 0.712 / 10.7** | **0.789 / 0.641 / 15.4** |
+| | | 2–3 | notes describing further prompt edits, but no file written | no change ×2 | – | – |
 
 What changed with lfm:
 
@@ -72,6 +76,12 @@ What changed with lfm:
 - **It keeps writing `harness/prompt.md` instead of `prompt.md`.** The path is refused, which wastes 4–5 turns per iteration and cost s7 it1 entirely.
 - **s6 it1–it2 more than doubled success but were rejected,** because the gate also requires efficiency and invalid actions not to get worse. Efficiency is averaged over successful tasks only, so solving harder tasks pulls it down.
 - **Liquid rate-limits** (429 from its shared pool), and a few tasks per eval end as excluded infra errors.
+
+What the one-conversation loop showed (s8–s9):
+
+- **The first edit is the best result yet:** a prompt section on basic game rules took training success from 0.27 to 0.73, and held-back from 0.16 to 0.79. It targeted tasks that actually failed.
+- **But lfm doesn't use the loop.** After its first result it never edited again: it submitted notes describing changes it hadn't made, even though the result said nothing changed. Half its calls were still Task Runner actions (`inventory`, `gather`, …), and it never looked at a failed task in detail.
+- **So from s10 the Meta Agent is qwen3.7-flash again, while lfm stays the Task Runner.** The weak Task Runner keeps the headroom; the improver is a model that has shown it can do the job. The question becomes: can a cheap model improve a weaker model's harness? A submit with no file change is now refused instead of counted.
 
 ## Next steps
 

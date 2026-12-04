@@ -3,7 +3,8 @@
 A tool loop: the model reads the first message (history + digest), looks at `harness/`
 through file tools, edits it, and calls `submit(note)`. Each submit is scored by an injected
 callback whose result comes back as the tool result, and the conversation continues on top of
-the files as they are, until `max_submits` submits. Every file tool is confined to the
+the files as they are, until `max_submits` submits. A submit with no successful
+`write_file`/`delete_file` since the previous one is refused and not counted (s9). Every file tool is confined to the
 harness directory; nothing else on disk can be read or written through them.
 
 This directory is ours, not the Meta Agent's: it can't edit its own prompt, tools or config.
@@ -147,6 +148,9 @@ Validate = Callable[[], str]  # checks harness/ as it is on disk (frozen.runner.
 OnSubmit = Callable[[str], tuple[str, bool]]  # note -> (result the model reads, stop the session)
 ReadTask = Callable[[str], str]  # task id -> its full run (frozen.runner.digest.read_task)
 
+NOTHING_WRITTEN = ("error: nothing submitted. You haven't changed any file since your last submit "
+                   "(no write_file or delete_file succeeded). Make your change with write_file, "
+                   "then call submit(note) again.")
 NUDGE = "Use the tools to inspect and edit harness/. When your change is written, call submit(note)."
 NUDGE_LENGTH = ("Your last reply ran out of tokens before it said or did anything. "
                 "Think less and act: write your change, then call submit(note).")
@@ -190,6 +194,7 @@ def run(first_message: str, client: Chat, files: FileTools, config: Config, on_s
     notes: list[str] = []
     turn = since_submit = 0
     stop = False
+    edited = False  # a write_file or delete_file succeeded since the last submit
     while since_submit < config.max_turns:
         turn += 1
         since_submit += 1
@@ -216,15 +221,20 @@ def run(first_message: str, client: Chat, files: FileTools, config: Config, on_s
                 continue
             if name == "submit":
                 note = str(args.get("note") or "").strip()
-                if note:
+                if not edited:  # not counted, and the turn budget keeps running
+                    result = NOTHING_WRITTEN
+                elif note:
                     notes.append(note)
                     since_submit = 0
+                    edited = False
                     log.info("meta agent submit %d after %d turns", len(notes), turn)
                     result, stop = on_submit(note)
                 else:
                     result = "error: submit needs a note"
             else:
                 result = _call_tool(files, validate, read_task, name, args)
+                if name in ("write_file", "delete_file") and not result.startswith("error"):
+                    edited = True
             log.info("meta agent %s(%s) -> %s", name, args.get("path") or args.get("task", ""), result.splitlines()[0][:80]
                      if result else "")
             messages.append({"role": "tool", "tool_call_id": call["id"], "content": result})

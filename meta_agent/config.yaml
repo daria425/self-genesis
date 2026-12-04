@@ -1,6 +1,6 @@
 # Meta Agent settings. Ours: the Meta Agent's file tools can't reach this directory.
-model: liquid/lfm-3-1.7b  # same model as the Task Runner (AGENTS.md); swapped in phase 10
-provider: liquid  # OpenRouter provider slug; pinned, like the Task Runner's
-temperature: 0.1  # Liquid's default for lfm-3-1.7b (OpenRouter default_parameters). Was 0.6 for qwen3.7: at 0 it looped in long reasoning (s3 it6)
+model: qwen/qwen3.7-flash  # not the Task Runner's lfm-3-1.7b: lfm couldn't do this job (s5-s9, journal/0011)
+provider: alibaba  # OpenRouter provider slug; pinned, like the Task Runner's. 1M context
+temperature: 0.6  # at 0 qwen looped in long reasoning (s3 it6); 0.6 was its last working setting (s4)
 reasoning_effort: high
 max_turns: 50  # model calls allowed between two submits; running out ends the session

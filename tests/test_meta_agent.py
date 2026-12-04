@@ -76,6 +76,9 @@ class Script:
                                finish_reason="tool_calls" if reply else "stop")
 
 
+EDIT = call("write_file", path="prompt.md", content="edited")  # a submit needs an edit before it
+
+
 def play(client, files, max_submits=1, on_submit=lambda note: ("scored", False), **kw):
     return run("digest", client, files, CONFIG, on_submit, max_submits, prompt="SYSTEM", **kw)
 
@@ -111,7 +114,7 @@ def test_each_submit_is_scored_and_the_session_continues_on_the_same_files(files
 
 def test_tool_errors_go_back_to_the_model_and_the_loop_continues(files):
     client = Script([call("read_file", path="../secret.txt"), call("read_file", path="nope.md")],
-                    [call("submit", note="")], [call("submit", note="done")])
+                    [EDIT, call("submit", note="")], [EDIT, call("submit", note="done")])
     sub = play(client, files)
     assert sub.status == "done" and sub.notes == ("done",)
     results = [m["content"] for m in client.seen[1] if m["role"] == "tool"]
@@ -121,14 +124,14 @@ def test_tool_errors_go_back_to_the_model_and_the_loop_continues(files):
 
 
 def test_a_reply_without_tool_calls_gets_a_nudge(files):
-    client = Script([], [call("submit", note="ok")])
+    client = Script([], [EDIT, call("submit", note="ok")])
     assert play(client, files).status == "done"
     assert client.seen[1][-1]["role"] == "user" and "submit(note)" in client.seen[1][-1]["content"]
 
 
 def test_an_empty_reply_is_not_sent_back_and_running_out_of_tokens_is_named(files):
     # s3 it6: an empty assistant turn went back to the provider, which answered HTTP 400
-    client = Script([call("list_files")], "length", [call("submit", note="ok")])
+    client = Script([call("list_files")], "length", [EDIT, call("submit", note="ok")])
     assert play(client, files).status == "done"
     sent = client.seen[2]
     assert all(m.get("content") or m.get("tool_calls") for m in sent if m["role"] == "assistant")
@@ -136,7 +139,7 @@ def test_an_empty_reply_is_not_sent_back_and_running_out_of_tokens_is_named(file
 
 
 def test_validate_reports_back_to_the_model(files):
-    client = Script([call("validate")], [call("submit", note="ok")])
+    client = Script([call("validate")], [EDIT, call("submit", note="ok")])
     sub = play(client, files, validate=lambda: "tools.json: bad")
     assert sub.status == "done"
     assert client.seen[1][-1] == {"role": "tool", "tool_call_id": "c-validate",
@@ -144,25 +147,45 @@ def test_validate_reports_back_to_the_model(files):
 
 
 def test_read_task_reports_back_to_the_model(files):
-    client = Script([call("read_task", task="torch")], [call("submit", note="ok")])
+    client = Script([call("read_task", task="torch")], [EDIT, call("submit", note="ok")])
     play(client, files, read_task=lambda task: f"run of {task}")
     assert client.seen[1][-1]["content"] == "run of torch"
 
 
 def test_on_submit_can_stop_the_session_early(files):
-    client = Script([call("submit", note="a")])
+    client = Script([EDIT, call("submit", note="a")])
     sub = play(client, files, max_submits=5, on_submit=lambda note: ("perfect", True))
     assert sub.status == "stopped" and sub.notes == ("a",)
 
 
 def test_the_turn_budget_counts_from_the_last_submit(files):
     # max_turns 4: 3 turns + submit, then 4 more turns without one ends the session
-    client = Script(*[[call("list_files")]] * 3, [call("submit", note="a")],
+    client = Script(*[[call("list_files")]] * 3, [EDIT, call("submit", note="a")],
                     *[[call("list_files")]] * 4)
     sub = play(client, files, max_submits=3)
     assert sub.status == "out_of_turns" and sub.notes == ("a",) and sub.turns == 8
 
 
 def test_failed_model_call_ends_the_session_and_keeps_earlier_submits(files):
-    sub = play(Script([call("submit", note="a")], "fail"), files, max_submits=2)
+    sub = play(Script([EDIT, call("submit", note="a")], "fail"), files, max_submits=2)
     assert sub.status == "error" and sub.error == "502" and sub.notes == ("a",)
+
+
+def test_a_submit_without_an_edit_is_refused_and_not_counted(files):
+    # s9: after its first result lfm submitted notes describing edits it never wrote
+    scored = []
+    client = Script([call("submit", note="nothing written")],
+                    [call("write_file", path="prompt.md", content="v1"), call("submit", note="a")],
+                    [call("write_file", path="nope/../../x", content="y"), call("submit", note="b")],
+                    [EDIT, call("submit", note="c")])
+    sub = play(client, files, max_submits=2,
+               on_submit=lambda note: (scored.append(note) or "scored", False))
+    assert sub.status == "done" and sub.notes == ("a", "c") and scored == ["a", "c"]
+    refused = [client.seen[1][-1]["content"], client.seen[3][-1]["content"]]
+    assert all(r.startswith("error: nothing submitted") for r in refused)
+
+
+def test_refused_submits_do_not_reset_the_turn_budget(files):
+    client = Script(*[[call("submit", note="empty")]] * 4)
+    sub = play(client, files, max_submits=1)
+    assert sub.status == "out_of_turns" and sub.notes == () and sub.turns == 4
