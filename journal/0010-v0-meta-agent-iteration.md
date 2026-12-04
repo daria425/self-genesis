@@ -1,7 +1,7 @@
 # ADR-0010: v0 Meta Agent and one improvement iteration
 
 **Date**: 2026-12-01
-**Status**: proposed
+**Status**: proposed (revised 2026-12-03)
 **Deciders**: Daria, Claude
 
 ## Context
@@ -58,3 +58,20 @@ Other changes that come with this: the runner pins the Task Runner's model (ADR-
 
 - The static check is a tripwire, not a sandbox: harness code could still read outside `harness/` (e.g. the recipe data) through means the scan doesn't catch. Docker closes that later (ADR-0005).
 - A gate failure tells the Meta Agent something about the gate. With one bit per attempt and no numbers, the leak is small, but many attempts add up; held_out stays untouched for the final result.
+
+## Revision 2026-12-03: one conversation per session, nothing reverted, success first
+
+**Why.** With lfm-3-1.7b (s5–s7) every iteration was a fresh chat: after a rejection the Meta Agent got the same baseline digest plus one history line, never its candidate's run or its own diff, so it submitted the same idea again and again. Daria: it should submit a change, get the result, and build on top of it with the context it has built up, like a coding agent that keeps going when tests fail. And the s6 gate rejected success 0.27 → 0.60 because efficiency (averaged over successful tasks only) dropped as harder tasks got solved, which contradicted the prompt's "success first".
+
+**What changed** (replaces points 2, 4–7 above where they conflict):
+
+- **Session = one conversation** (`improve_session`, `scripts/improve.py -n <submits>`). Baselines (train and gate) once; the first message is the baseline digest plus the role reminder (no history: a session name can't be reused, and a conversation can't be resumed).
+- **`submit(note)` doesn't end the conversation.** Each submit is checked (static + load; failures come back as the result, not scored), then played on train and gate at once, then compared with the session's **best so far**. The result returns as `submit`'s tool result: verdict, train metrics for baseline / best / previous scored submit / this, and one line per task against the previous scored harness. Held-back numbers stay hidden.
+- **Nothing is reverted.** The next change builds on the files as they are. Every submitted change is committed on `meta/<session>` with its outcome (`new_best`, `not_best`, `rejected_check`, `no_change`); `best/<session>` points at the best commit. Leftover edits at the end are committed too.
+- **Best rule** (`gate.decide_best`, no margins): train success higher, or equal with higher action efficiency; and held-back success not lower. Noise can crown a lucky run now and then; accepted, since the verdict only steers the Meta Agent and points us at a commit.
+- **`read_task(task)`**: a new Meta Agent tool showing one task in full (as in the digest) from the latest scored harness, so it can see why a task changed without a new full digest per submit.
+- **File tools strip a leading `harness/`** instead of refusing it (lfm wrote `harness/agent.py` every time in s7).
+- **Turn budget**: `max_turns` counts model calls since the last submit. The session stops early when the best is perfect on train, and doesn't start when the baseline already is.
+- Langfuse: one session `meta-<session>`; evals tagged `baseline` / `candidate`, `submit<k>`.
+
+**Deferred:** memory or compaction when the conversation outgrows the context (~114k first message + a few k per result), resume after a crash, collapsing repeated actions in the digest, K candidates.

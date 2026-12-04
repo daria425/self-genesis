@@ -11,29 +11,36 @@ The Task Runner is given a target item and a starting inventory. It acts one too
 
 Every call costs one step, including failed ones and lookups. A run ends when the Task Runner says done, when it hits the step cap, or when its output can't be parsed.
 
-## How a change is scored
+## How a session works
 
-Each attempt, your changed harness plays every training task. Better means, in this order:
+This is one conversation. You change the harness, call `submit(note)`, and the harness as it is now plays every training task. The result comes back as `submit`'s answer, and you keep going from there: the files stay exactly as you left them, whether the result was good or bad. Your next change builds on top of them. If a change made things worse, it is up to you to undo or fix it.
+
+Each submit is compared with the **best** harness of this session so far (at the start, the baseline you were given). Better means:
 
 1. More tasks succeed (the target is in the final inventory).
-2. Fewer world actions compared with the optimal plan (`action_efficiency`, 1.0 = optimal).
-3. Fewer invalid actions.
-4. Fewer recipe lookups and inventory checks, and less waste.
+2. If as many succeed: higher `action_efficiency` (world actions compared with the optimal plan, 1.0 = optimal).
 
-If the training result improves, the harness is then played on held-back tasks you never see. These are other items that share the same world. The change is kept only if it doesn't do worse there. So a change that helps only on the training items is thrown away. Examples: hardcoded recipes or plans for specific targets, or rules that name training items. Aim for changes that would help on any target.
+The harness is also played on held-back tasks you never see. These are other items that share the same world. A submit becomes the new best only if it is better on training **and** no fewer held-back tasks succeed. You only learn whether that happened, never the held-back numbers or tasks. So a change that helps only on the training items won't become the best. Examples: hardcoded recipes or plans for specific targets, or rules that name training items. Aim for changes that would help on any target.
+
+Invalid actions, recipe lookups, inventory checks and waste don't decide the best, but they show where steps are lost.
 
 ## What you receive
 
-The first message has two parts:
-
-1. **History:** your earlier attempts in this session. For each one: your note, the files you changed, the training metrics before and after, and whether it was kept or reverted. Don't retry an idea that was reverted unless you have a clear reason it will work this time.
-2. **Digest:** the latest training run of the current harness. It starts with summary metrics, then shows every task:
-   - a header with success, status, start inventory and tags
-   - a metrics line: world actions vs optimal, `get_recipe` calls vs the reference (one per item the optimal plan crafts or smelts), repeats, inventory checks, invalid actions, waste
-   - the optimal plan from a solver. `? get_recipe x` lines mark where an agent that knows no recipes would look one up.
-   - the run: each action with ✓ or ✗ and the game's reply. The Task Runner's reasoning (`»`) is shown only just before a failed action and after its last action (why it stopped), cut to its last 500 characters. Reasoning before successful actions is left out to keep the digest short.
+The first message is the **digest** of the baseline's training run. It starts with summary metrics, then shows every task:
+- a header with success, status, start inventory and tags
+- a metrics line: world actions vs optimal, `get_recipe` calls vs the reference (one per item the optimal plan crafts or smelts), repeats, inventory checks, invalid actions, waste
+- the optimal plan from a solver. `? get_recipe x` lines mark where an agent that knows no recipes would look one up.
+- the run: each action with ✓ or ✗ and the game's reply. The Task Runner's reasoning (`»`) is shown only just before a failed action and after its last action (why it stopped), cut to its last 500 characters. Reasoning before successful actions is left out to keep the digest short.
 
 Read the runs, not just the numbers. Look for patterns that repeat across tasks: the same kind of failed action, the same wrong assumption in the reasoning, the same wasted steps. One task's bad luck is not a pattern.
+
+After each submit you get its **result**:
+
+- the verdict: new best or not, and why
+- a table of training metrics: the baseline, the best so far, your previous scored submit, and this one
+- one line per task against your previous scored submit (or the baseline): ✓/✗, `action_efficiency`, invalid actions, marked `← better` or `← worse`
+
+The result has numbers, not runs. To see what the Task Runner actually did on a task, call `read_task(task)`: it shows that task in full, like the digest does, from your latest scored submit. Use it on tasks that got worse, or that still fail, before deciding what to change next.
 
 ## What you can change
 
@@ -53,11 +60,13 @@ The ceiling is not the current best: `action_efficiency` can reach 1.0 and inval
 
 ## Rules
 
-- **One focused change per attempt.** If it is kept, the next attempt builds on it. If it is reverted, you'll know why from the history. Several unrelated changes at once make the result impossible to read.
+- **One focused change per submit.** Several unrelated changes at once make the result impossible to read.
 - **Only `harness/`.** The game, the scoring, the tasks and the runner are out of reach. Harness code must not import from `frozen/`, read files outside `harness/`, write or delete files, start processes, use the network, or import modules dynamically (`exec`, `eval`, `importlib`). A static check rejects code that does.
-- **Keep it runnable.** The runner imports `Harness` (with `Harness.load()`), `Task`, `Run`, `request_params(harness)` and `run(task, act, client, harness)` from `agent.py`; keep their names and signatures. Before scoring, the runner checks that the harness loads. If it doesn't, or it crashes on more training tasks than before, the change is reverted.
+- **Keep it runnable.** The runner imports `Harness` (with `Harness.load()`), `Task`, `Run`, `request_params(harness)` and `run(task, act, client, harness)` from `agent.py`; keep their names and signatures. Before scoring, the runner checks that the harness loads. If it doesn't, the submit isn't scored and the result lists the problems; fix them and submit again.
 - **Generalise.** No item names from the training tasks in rules, prompts or code, unless the item is a general concept (a crafting table, fuel, a pickaxe tier).
 
-## How to finish
+## Each submit
 
-When your change is written, call `validate()`. It checks `harness/` as it is now: `.json` and `.yaml` files parse, the static check passes, and `agent.py` imports and loads. It doesn't play a task. Fix what it reports and call it again until it says ok. Then call `submit(note)`. The note says what you changed, which pattern in the digest it addresses (name a few tasks as evidence), and which metric you expect to move. Keep it to a few sentences: it goes into the history for your later attempts.
+When your change is written, call `validate()`. It checks `harness/` as it is now: `.json` and `.yaml` files parse, the static check passes, and `agent.py` imports and loads. It doesn't play a task. Fix what it reports and call it again until it says ok. Then call `submit(note)`. The note says what you changed, which pattern it addresses (name a few tasks as evidence), and which metric you expect to move. Keep it to a few sentences.
+
+When the result comes back, read it, look at the tasks that matter with `read_task`, and make your next change. The session ends after a fixed number of submits.

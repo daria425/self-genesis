@@ -1,7 +1,9 @@
-"""v0 Meta Agent: one attempt at improving the harness (ADR-0010).
+"""v0 Meta Agent: one session of improving the harness (ADR-0010).
 
 A tool loop: the model reads the first message (history + digest), looks at `harness/`
-through file tools, edits it, and calls `submit(note)`. Every file tool is confined to the
+through file tools, edits it, and calls `submit(note)`. Each submit is scored by an injected
+callback whose result comes back as the tool result, and the conversation continues on top of
+the files as they are, until `max_submits` submits. Every file tool is confined to the
 harness directory; nothing else on disk can be read or written through them.
 
 This directory is ours, not the Meta Agent's: it can't edit its own prompt, tools or config.
@@ -40,8 +42,10 @@ class FileTools:
         points outside is refused too."""
         if not isinstance(rel, str) or not rel.strip():
             raise PathError("path is empty")
-        if Path(rel).is_absolute() or Path(rel).parts[:1] == ("harness",):
+        if Path(rel).is_absolute():
             raise PathError(f"{rel}: use a path relative to harness/, e.g. agent.py")
+        if Path(rel).parts[:1] == ("harness",):  # lfm kept writing harness/agent.py (s7)
+            rel = str(Path(*Path(rel).parts[1:]))
         path = (self.root / rel).resolve()
         if path != self.root and self.root not in path.parents:
             raise PathError(f"{rel}: outside harness/")
@@ -97,7 +101,12 @@ TOOLS = [
     _fn("validate", "Check harness/ as it is now, without playing a task: .json and .yaml "
         "files parse, the code passes the static check, and agent.py imports and loads. "
         "Returns 'ok' or every problem found. Call it before submit."),
-    _fn("submit", "Finish this attempt. Call it once your change is written.",
+    _fn("read_task", "The full run of one training task: its grade, the optimal plan and every "
+        "action the Task Runner took, from the latest scored harness (the baseline before your "
+        "first scored submit). Use it to see why a task failed or got worse.",
+        task="Task id as in the submit result, e.g. golden_carrot"),
+    _fn("submit", "Score your change: the harness as it is now plays the training tasks. "
+        "The result comes back here, and you keep working on top of the current files.",
         note="What you changed, which pattern in the digest it addresses (name a few tasks), "
              "and which metric you expect to move. A few sentences."),
 ]
@@ -122,27 +131,34 @@ class Config:
 
 
 @dataclass(frozen=True)
-class Submission:
-    """How the attempt ended. `note` is set only when the model submitted."""
+class Session:
+    """How the session ended: `done` after `max_submits` submits, `stopped` when `on_submit`
+    asked to stop (nothing left to gain), `out_of_turns` when one submit took more than
+    `max_turns` model calls, `error` when a model call failed."""
 
-    status: Literal["submitted", "no_submit", "error"]
-    note: str | None
-    turns: int
+    status: Literal["done", "stopped", "out_of_turns", "error"]
+    notes: tuple[str, ...]  # one per submit, in order
+    turns: int  # model calls in the whole session
     error: str | None = None
 
 
 Chat = Callable[..., Any]  # chat(messages, **params) -> Completion (frozen.llm.client)
 Validate = Callable[[], str]  # checks harness/ as it is on disk (frozen.runner.check.validate)
+OnSubmit = Callable[[str], tuple[str, bool]]  # note -> (result the model reads, stop the session)
+ReadTask = Callable[[str], str]  # task id -> its full run (frozen.runner.digest.read_task)
 
 NUDGE = "Use the tools to inspect and edit harness/. When your change is written, call submit(note)."
 NUDGE_LENGTH = ("Your last reply ran out of tokens before it said or did anything. "
                 "Think less and act: write your change, then call submit(note).")
 
 
-def _call_tool(files: FileTools, validate: Validate | None, name: str, args: dict[str, Any]) -> str:
+def _call_tool(files: FileTools, validate: Validate | None, read_task: ReadTask | None, name: str,
+               args: dict[str, Any]) -> str:
     try:
         if name == "validate":
             return validate() if validate else "error: validate is not available"
+        if name == "read_task":
+            return read_task(args["task"]) if read_task else "error: read_task is not available"
         if name == "list_files":
             return files.list_files()
         if name == "read_file":
@@ -159,19 +175,27 @@ def _call_tool(files: FileTools, validate: Validate | None, name: str, args: dic
 
 
 @observe(name="meta-agent", as_type="agent")
-def run(first_message: str, client: Chat, files: FileTools, config: Config,
-        prompt: str | None = None, validate: Validate | None = None) -> Submission:
-    """Play one attempt until the model submits, runs out of turns, or the client fails.
+def run(first_message: str, client: Chat, files: FileTools, config: Config, on_submit: OnSubmit,
+        max_submits: int, prompt: str | None = None, validate: Validate | None = None,
+        read_task: ReadTask | None = None) -> Session:
+    """Play one session until `max_submits` submits, a submit runs out of turns (`max_turns`
+    model calls since the previous one), or the client fails.
 
-    `validate` is injected (like the client) so this module doesn't import `frozen/`."""
+    `on_submit`, `validate` and `read_task` are injected (like the client) so this module
+    doesn't import `frozen/`. An exception from `on_submit` ends the session and propagates."""
     prompt = prompt if prompt is not None else (META_DIR / "prompt.md").read_text()
     messages: list[dict[str, Any]] = [{"role": "system", "content": prompt},
                                       {"role": "user", "content": first_message}]
     params = config.params()
-    for turn in range(1, config.max_turns + 1):
+    notes: list[str] = []
+    turn = since_submit = 0
+    stop = False
+    while since_submit < config.max_turns:
+        turn += 1
+        since_submit += 1
         completion = client(messages, **params)
         if completion.error_kind is not None:
-            return Submission("error", None, turn, completion.error)
+            return Session("error", tuple(notes), turn, completion.error)
         calls = list(completion.tool_calls)
         if completion.content or calls:  # an empty assistant turn is rejected by some providers
             messages.append({"role": "assistant", "content": completion.content,
@@ -193,12 +217,19 @@ def run(first_message: str, client: Chat, files: FileTools, config: Config,
             if name == "submit":
                 note = str(args.get("note") or "").strip()
                 if note:
-                    log.info("meta agent submitted after %d turns", turn)
-                    return Submission("submitted", note, turn)
-                result = "error: submit needs a note"
+                    notes.append(note)
+                    since_submit = 0
+                    log.info("meta agent submit %d after %d turns", len(notes), turn)
+                    result, stop = on_submit(note)
+                else:
+                    result = "error: submit needs a note"
             else:
-                result = _call_tool(files, validate, name, args)
-            log.info("meta agent %s(%s) -> %s", name, args.get("path", ""), result.splitlines()[0][:80]
+                result = _call_tool(files, validate, read_task, name, args)
+            log.info("meta agent %s(%s) -> %s", name, args.get("path") or args.get("task", ""), result.splitlines()[0][:80]
                      if result else "")
             messages.append({"role": "tool", "tool_call_id": call["id"], "content": result})
-    return Submission("no_submit", None, config.max_turns)
+            if name == "submit" and stop:
+                return Session("stopped", tuple(notes), turn)
+            if len(notes) == max_submits:
+                return Session("done", tuple(notes), turn)
+    return Session("out_of_turns", tuple(notes), turn)

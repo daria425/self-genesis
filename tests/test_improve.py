@@ -1,4 +1,4 @@
-"""One improvement iteration in a throwaway git repo, with fake evals and a fake Meta Agent."""
+"""One improvement session in a throwaway git repo, with fake evals and a scripted Meta Agent."""
 
 import json
 import subprocess
@@ -9,10 +9,10 @@ import pytest
 from frozen.data.recipes import RecipeBook
 from frozen.runner.episode import TASK_RUNNER_MODEL, TASK_RUNNER_PROVIDER
 from frozen.runner.eval import harness_hash
-from frozen.runner.improve import Repo, find_run, improve_once, is_perfect, render_history
+from frozen.runner.improve import Repo, find_run, improve_session, meta_default
 
 
-def summary(success=1.0, eff=0.70, invalid=6.0):
+def summary(success=0.5, eff=0.70, invalid=6.0):
     return {"tasks": 1, "scored": 1, "excluded": 0, "crashed": 0, "success_rate": success,
             "mean_action_efficiency": eff, "mean_invalid_actions": invalid, "mean_waste": 1.0,
             "mean_lookup_ratio": 1.2, "mean_repeat_lookups": 0.2, "mean_inventory_checks": 4.0,
@@ -43,146 +43,202 @@ def book():
 
 
 class Evals:
-    """Fake evaluator: baseline numbers until the harness changes, then the candidate's."""
+    """Fake evaluator: scores by what prompt.md says. `scores[text] = (train, gate)`; anything
+    not listed scores as the baseline."""
 
-    def __init__(self, root, cand_train, cand_gate=None):
-        self.root, self.cand = root, {"train": cand_train, "gate": cand_gate or summary()}
-        self.base = harness_hash(root / "harness")
-        self.calls = []
+    def __init__(self, root, scores=None):
+        self.root, self.scores, self.calls = root, scores or {}, []
 
     def __call__(self, bucket, run_id, session, tags):
         self.calls.append((bucket, run_id, tuple(tags)))
-        changed = harness_hash(self.root / "harness") != self.base
-        return {"run_id": run_id, "bucket": bucket, "model": "qwen/qwen3.7-flash",
-                "provider": "alibaba", "summary": self.cand[bucket] if changed else summary(), "results": []}
+        text = (self.root / "harness/prompt.md").read_text()
+        train, gate, *results = self.scores.get(text, (summary(), summary()))
+        return {"run_id": run_id, "bucket": bucket, "model": "m", "summary":
+                train if bucket == "train" else gate, "results": results[0] if results else []}
 
 
-def meta_writes(root, files, note="Fewer inventory checks; torch, lantern; invalid down."):
-    def meta(message, session):
-        meta.message, meta.session = message, session
-        for path, text in files.items():
-            (root / "harness" / path).parent.mkdir(parents=True, exist_ok=True)
-            (root / "harness" / path).write_text(text)
-        return SimpleNamespace(status="submitted", note=note, turns=3, error=None)
-    return meta
+class Meta:
+    """Scripted Meta Agent: each step writes files (or nothing), then submits. Keeps what
+    `submit` returned, as the model would read it."""
+
+    def __init__(self, root, *steps):
+        self.root, self.steps, self.results = root, steps, []
+
+    def __call__(self, message, session, on_submit, read_task, max_submits):
+        self.message, self.session, self.read_task = message, session, read_task
+        for i, files in enumerate(self.steps[:max_submits]):
+            for path, text in files.items():
+                (self.root / "harness" / path).parent.mkdir(parents=True, exist_ok=True)
+                (self.root / "harness" / path).write_text(text)
+            text, stop = on_submit(f"note {i + 1}")
+            self.results.append(text)
+            if stop:
+                return SimpleNamespace(status="stopped", turns=i + 1, error=None)
+        return SimpleNamespace(status="done", turns=len(self.steps), error=None)
 
 
 def loads_ok(root):
     return []
 
 
-def run_once(repo, evals, meta, book, load_check=loads_ok):
-    return improve_once("s1", root=repo, runs=repo / "runs", evaluate=evals, load_check=load_check,
-                        meta=meta, book=book)
+def session(repo, evals, meta, book, n=3, name="s1", load_check=loads_ok):
+    return improve_session(name, n, root=repo, runs=repo / "runs", evaluate=evals,
+                           load_check=load_check, meta=meta, book=book)
 
 
-def test_accepted_change_is_committed_on_the_session_branch(repo, book):
-    evals = Evals(repo, summary(eff=0.80))
-    meta = meta_writes(repo, {"prompt.md": "play better", "lessons.md": "fuel first"})
-    rec = run_once(repo, evals, meta, book)
-    assert rec["outcome"] == "accepted" and rec["commit"]
+def test_submits_build_on_each_other_and_best_tracks_the_strongest(repo, book):
+    evals = Evals(repo, {"v1": (summary(success=0.6, eff=0.5), summary()),
+                         "v2": (summary(success=0.5, eff=0.9), summary())})
+    meta = Meta(repo, {"prompt.md": "v1"}, {"prompt.md": "v2", "lessons.md": "fuel"}, {})
+    out = session(repo, evals, meta, book)
+
+    assert out["outcomes"] == ["new_best", "not_best", "no_change"]
+    assert out["best"]["submit"] == 1
+    assert meta.results[0].startswith("Submit 1 · NEW BEST: success 0.5 → 0.6")
+    assert meta.results[1].startswith("Submit 2 · not the new best: success lower than best")
+    assert "nothing changed" in meta.results[2]
+    assert meta.session == "meta-s1" and "## Digest" in meta.message
+
     r = Repo(repo)
-    assert r.branch() == "main" and r.changed() == []  # back where it started
-    assert "meta s1 it1: Fewer inventory checks" in r.git("log", "-1", "--format=%B", "meta/s1")
+    assert r.branch() == "main" and r.changed() == []
     assert (repo / "harness/prompt.md").read_text() == "play"  # main keeps the bare harness
+    # nothing reverted: the session branch ends with submit 2's files, best points at submit 1
+    assert r.git("show", "meta/s1:harness/prompt.md") == "v2"
+    assert r.git("show", "meta/s1:harness/lessons.md") == "fuel"
+    assert r.git("show", "best/s1:harness/prompt.md") == "v1"
+    log = r.git("log", "--format=%s", "main..meta/s1").splitlines()
+    assert log == ["meta s1 submit 2 (not_best): note 2", "meta s1 submit 1 (new_best): note 1"]
+
     kinds = [(c[0], c[2][0]) for c in evals.calls]  # train and gate run together: order varies
-    assert sorted(kinds[:2]) == [("gate", "baseline"), ("train", "baseline")]  # baselines first
-    assert sorted(kinds[2:]) == [("gate", "candidate"), ("train", "candidate")]
-    assert meta.session == "meta-s1-it1"
-    assert "No earlier attempts" in meta.message and "## Digest" in meta.message
-    history = (repo / "runs/meta/s1/history.jsonl").read_text().splitlines()
-    assert json.loads(history[0])["outcome"] == "accepted"
-    assert "+fuel first" in (repo / "runs/meta/s1/it1.diff").read_text()
+    assert sorted(kinds[:2]) == [("gate", "baseline"), ("train", "baseline")]  # baselines once
+    assert len(kinds) == 6
+    history = [json.loads(line) for line in
+               (repo / "runs/meta/s1/history.jsonl").read_text().splitlines()]
+    assert [h["best_before"] for h in history] == [0, 1, 1]
+    assert "+fuel" in (repo / "runs/meta/s1/submit2.diff").read_text()
 
 
-def test_not_better_on_train_is_reverted_including_new_files(repo, book):
-    rec = run_once(repo, Evals(repo, summary(eff=0.72)),
-                   meta_writes(repo, {"prompt.md": "meh", "new.md": "x"}), book)
-    assert rec["outcome"] == "rejected_train"
-    assert rec["reasons"] == ["no metric improved by more than its margin"]
-    assert (repo / "harness/prompt.md").read_text() == "play"
-    assert not (repo / "harness/new.md").exists()
-    assert "gate" not in rec["runs"]  # the candidate never reached the gate
+def task(success, eff, invalid):
+    return [{"id": "torch", "report": {"grade": {"success": success, "action_efficiency": eff,
+                                                 "invalid_actions": invalid, "excluded": False}}}]
 
 
-def test_worse_on_gate_is_reverted_and_the_history_hides_why(repo, book):
-    evals = Evals(repo, summary(eff=0.80), cand_gate=summary(eff=0.60))
-    rec = run_once(repo, evals, meta_writes(repo, {"prompt.md": "overfit"}), book)
-    assert rec["outcome"] == "rejected_gate" and rec["gate_reasons_private"]
-    assert (repo / "harness/prompt.md").read_text() == "play"
-    text = render_history([rec])
-    assert "held-back" in text and "0.6" not in text and "gate" not in text.lower().replace(
-        "held-back", "")
+def test_results_compare_with_baseline_best_and_previous_and_read_task_follows(repo, book):
+    # the baseline has no task results here (the digest of it would need full reports)
+    evals = Evals(repo, {"v1": (summary(success=0.6), summary(), task(True, 0.5, 2)),
+                         "v2": (summary(success=0.55), summary(), task(True, 0.8, 2))})
+    meta = Meta(repo, {"prompt.md": "v1"}, {"prompt.md": "v2"})
+    session(repo, evals, meta, book)
+    first, second = ([" ".join(line.split()) for line in r.splitlines()] for r in meta.results)
+    assert first[2] == "training baseline best this" and "per task, against baseline:" in first
+    assert "torch ✓ eff 0.5 invalid 2" in first
+    assert second[2] == "training baseline best (submit 1) previous (submit 1) this"
+    assert second[3] == "success 0.5 0.6 0.6 0.55"
+    assert "per task, against submit 1:" in second
+    assert "torch ✓ → ✓ eff 0.5 → 0.8 invalid 2 → 2 ← better" in second
+    # read_task looks at the latest scored harness: unknown ids list that run's tasks
+    assert "torch" in meta.read_task("nope")
 
 
-def test_static_problem_fails_the_check_before_any_candidate_eval(repo, book):
-    evals = Evals(repo, summary(eff=0.80))
-    rec = run_once(repo, evals, meta_writes(repo, {"tools.py": "import frozen.sim.sim\n"}), book)
-    assert rec["outcome"] == "rejected_check"
-    assert rec["reasons"] == ["harness/tools.py:1: imports frozen.sim.sim"]
+def test_a_failed_check_is_not_scored_but_the_files_stay(repo, book):
+    evals = Evals(repo)
+    meta = Meta(repo, {"tools.py": "import frozen.sim.sim\n"})
+    out = session(repo, evals, meta, book, n=1)
+    assert out["outcomes"] == ["rejected_check"]
+    assert meta.results[0].splitlines() == [
+        "Submit 1 · not scored: the harness failed the check before playing",
+        "- harness/tools.py:1: imports frozen.sim.sim"]
     assert all("baseline" in c[2] for c in evals.calls)
-    assert not (repo / "harness/tools.py").exists()
+    assert "frozen.sim" in Repo(repo).git("show", "meta/s1:harness/tools.py")
 
 
 def test_a_harness_that_does_not_load_fails_the_check(repo, book):
-    evals = Evals(repo, summary(eff=0.80))
-    rec = run_once(repo, evals, meta_writes(repo, {"prompt.md": "x"}), book,
-                   load_check=lambda root: ["the harness does not load: boom"])
-    assert rec["outcome"] == "rejected_check"
-    assert rec["reasons"] == ["the harness does not load: boom"]
-    assert all("baseline" in c[2] for c in evals.calls)
+    meta = Meta(repo, {"prompt.md": "x"})
+    out = session(repo, Evals(repo), meta, book, n=1,
+                  load_check=lambda root: ["the harness does not load: boom"])
+    assert out["outcomes"] == ["rejected_check"] and "boom" in meta.results[0]
 
 
-def test_unparseable_data_file_fails_the_check(repo, book):
-    rec = run_once(repo, Evals(repo, summary(eff=0.80)),
-                   meta_writes(repo, {"tools.json": "[1,"}), book)
-    assert rec["outcome"] == "rejected_check"
-    assert rec["reasons"][0].startswith("harness/tools.json: does not parse")
+def test_worse_held_back_blocks_best_and_hides_the_numbers(repo, book):
+    evals = Evals(repo, {"overfit": (summary(success=0.9), summary(success=0.123))})
+    meta = Meta(repo, {"prompt.md": "overfit"})
+    out = session(repo, evals, meta, book, n=1)
+    assert out["outcomes"] == ["not_best"] and out["best"]["submit"] == 0
+    assert "held-back" in meta.results[0] and "0.123" not in meta.results[0]
+    assert Repo(repo).git("rev-parse", "best/s1") == Repo(repo).git("rev-parse", "main")
 
 
-def test_no_submit_discards_the_edits(repo, book):
-    def meta(message, session):
-        (repo / "harness/prompt.md").write_text("half done")
-        return SimpleNamespace(status="no_submit", note=None, turns=50, error=None)
-    rec = run_once(repo, Evals(repo, summary()), meta, book)
-    assert rec["outcome"] == "no_submit" and (repo / "harness/prompt.md").read_text() == "play"
+def test_a_perfect_best_ends_the_session(repo, book):
+    perfect = summary(success=1.0, eff=1.0, invalid=0)
+    evals = Evals(repo, {"v1": (summary(success=1.0, eff=0.9, invalid=0), summary()),
+                         "v2": (perfect, summary())})
+    meta = Meta(repo, {"prompt.md": "v1"}, {"prompt.md": "v2"}, {"prompt.md": "v3"})
+    out = session(repo, evals, meta, book)
+    assert out["outcomes"] == ["new_best", "new_best"] and out["meta_status"] == "stopped"
 
 
-def test_second_iteration_sees_the_first_and_reuses_cached_baselines(repo, book):
-    meta1 = meta_writes(repo, {"prompt.md": "nope"}, note="first idea")
-    run_once(repo, Evals(repo, summary(eff=0.70)), meta1, book)
-    # cache the current harness's runs, as eval.py would write them
+def test_a_perfect_baseline_never_starts_the_meta_agent(repo, book):
+    perfect = summary(success=1.0, eff=1.0, invalid=0)
+    meta = Meta(repo, {"prompt.md": "v1"})
+    out = session(repo, Evals(repo, {"play": (perfect, summary())}), meta, book)
+    assert out["meta_status"] == "perfect_baseline" and meta.results == []
+
+
+def test_cached_baselines_are_reused(repo, book):
     version = harness_hash(repo / "harness")
     for bucket in ("train", "gate"):
         path = repo / "runs" / f"cached-{bucket}" / f"{bucket}.json"
         path.parent.mkdir(parents=True)
-        path.write_text(json.dumps({"run_id": f"cached-{bucket}", "bucket": bucket, "harness_hash": version,
+        path.write_text(json.dumps({"run_id": f"cached-{bucket}", "bucket": bucket,
+                                    "harness_hash": version,
                                     "model": TASK_RUNNER_MODEL, "provider": TASK_RUNNER_PROVIDER,
-                                    "summary": summary(),
-                                    "results": []}))
-    evals = Evals(repo, summary(eff=0.70))
-    meta2 = meta_writes(repo, {"prompt.md": "nope again"}, note="second idea")
-    rec = run_once(repo, evals, meta2, book)
-    assert rec["iteration"] == 2 and rec["runs"]["baseline_train"] == "cached-train"
-    assert sorted(c[0] for c in evals.calls) == ["gate", "train"]  # only the candidate's evals
-    assert "### Attempt 1 · reverted: not better on the training tasks" in meta2.message
-    assert "note: first idea" in meta2.message
+                                    "summary": summary(), "results": []}))
+    evals = Evals(repo)
+    out = session(repo, evals, Meta(repo), book)
+    assert evals.calls == [] and out["baseline"]["runs"] == ["cached-train", "cached-gate"]
 
 
-def test_new_session_starts_from_base_not_the_current_branch(repo, book):
-    run_once(repo, Evals(repo, summary(eff=0.80)), meta_writes(repo, {"prompt.md": "v1"}), book)
-    git(repo, "checkout", "-q", "meta/s1")  # sitting on the first session's branch
-    rec = improve_once("s2", root=repo, runs=repo / "runs", evaluate=Evals(repo, summary()),
-                       load_check=loads_ok, meta=meta_writes(repo, {}), book=book)
-    assert rec["outcome"] == "no_change"
-    assert Repo(repo).branch() == "meta/s1"
-    assert Repo(repo).git("rev-parse", "meta/s2") == Repo(repo).git("rev-parse", "main")
+def test_unsubmitted_edits_at_the_end_are_committed_on_the_session_branch(repo, book):
+    def meta(message, session, on_submit, read_task, max_submits):
+        (repo / "harness/prompt.md").write_text("half done")
+        return SimpleNamespace(status="out_of_turns", turns=50, error=None)
+    out = session(repo, Evals(repo), meta, book)
+    assert out["submits"] == 0 and out["meta_status"] == "out_of_turns"
+    r = Repo(repo)
+    assert r.branch() == "main" and r.changed() == []
+    assert r.git("show", "meta/s1:harness/prompt.md") == "half done"
 
 
-def test_dirty_working_tree_is_refused(repo, book):
+def test_dirty_tree_and_reused_session_names_are_refused(repo, book):
+    session(repo, Evals(repo), Meta(repo), book)
+    with pytest.raises(RuntimeError, match="exists already"):
+        session(repo, Evals(repo), Meta(repo), book)
     (repo / "notes.txt").write_text("wip")
     with pytest.raises(RuntimeError, match="not clean"):
-        run_once(repo, Evals(repo, summary()), meta_writes(repo, {}), book)
+        session(repo, Evals(repo), Meta(repo), book, name="s2")
+
+
+def test_meta_default_wires_the_real_agent(repo):
+    """The real Meta Agent loop and config, only the HTTP client faked: catches a call that no
+    longer matches `meta_agent.agent.run` (a fake Meta Agent can't)."""
+    replies = [[{"id": "c1", "type": "function", "function": {
+        "name": "write_file", "arguments": json.dumps({"path": "harness/prompt.md", "content": "v1"})}}],
+               [{"id": "c2", "type": "function", "function": {
+                   "name": "submit", "arguments": json.dumps({"note": "sharper"})}}]]
+
+    class Client:
+        def check_supported(self, params):
+            pass
+
+        def __call__(self, messages, **params):
+            return SimpleNamespace(error_kind=None, error=None, content=None, finish_reason="tool_calls",
+                                   tool_calls=tuple(replies.pop(0)))
+
+    seen = []
+    result = meta_default("digest", "meta-t", lambda note: (seen.append(note) or "scored", False), lambda task: "", 1,
+                          root=repo, client=Client())
+    assert result.status == "done" and seen == ["sharper"]
+    assert (repo / "harness/prompt.md").read_text() == "v1"
 
 
 def test_find_run_matches_harness_content_model_and_provider(tmp_path):
@@ -196,28 +252,3 @@ def test_find_run_matches_harness_content_model_and_provider(tmp_path):
     assert find_run("train", "h1", tmp_path, q, "alibaba")["run_id"] == "a"
     assert find_run("train", "h1", tmp_path, q, "together")["run_id"] == "d"
     assert find_run("train", "h3", tmp_path) is None
-
-
-def test_history_shows_reasons_for_check_and_train_only():
-    recs = [{"iteration": 1, "outcome": "rejected_check", "note": "n1", "changed": ["harness/a.py"],
-             "reasons": ["harness/a.py:1: imports frozen"]},
-            {"iteration": 2, "outcome": "accepted", "note": "n2", "changed": ["harness/prompt.md"],
-             "reasons": ["action_efficiency better: 0.8 vs 0.7"],
-             "train_before": {"success": 1.0}, "train_after": {"success": 1.0}}]
-    text = render_history(recs)
-    assert "why: harness/a.py:1: imports frozen" in text
-    assert "### Attempt 2 · KEPT" in text and "training: success 1.0 → 1.0" in text
-    assert "why: action_efficiency" not in text
-
-
-def test_is_perfect_looks_at_the_harness_the_iteration_leaves_behind():
-    perfect = {"success": 1.0, "action_efficiency": 1.0, "invalid": 0}
-    flawed = {"success": 1.0, "action_efficiency": 0.95, "invalid": 0}
-    assert is_perfect({"outcome": "accepted", "train_before": flawed, "train_after": perfect})
-    # a reverted candidate's numbers don't count: the harness is still the old one
-    assert not is_perfect({"outcome": "rejected_gate", "train_before": flawed, "train_after": perfect})
-    assert is_perfect({"outcome": "no_change", "train_before": perfect})
-    assert not is_perfect({"outcome": "accepted", "train_before": perfect,
-                           "train_after": {**perfect, "invalid": 0.03}})
-    assert not is_perfect({"outcome": "runner_error"})  # crashed before any baseline
-    assert not is_perfect({"outcome": "no_change", "train_before": {**perfect, "action_efficiency": None}})

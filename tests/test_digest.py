@@ -3,7 +3,7 @@
 import pytest
 
 from frozen.data.recipes import RecipeBook
-from frozen.runner.digest import REASONING_CHARS, render, run_lines
+from frozen.runner.digest import REASONING_CHARS, read_task, render, run_lines, task_lines
 
 
 def entry(step, action, *args, ok=True, message=None):
@@ -89,3 +89,36 @@ def test_render_shows_every_task_with_plan_metrics_and_run(book):
     assert "### stick · FAILED · infra_error (excluded from scores)" in text
     assert "error: 502 bad gateway" in text
     assert "### torch · runner crashed, not scored" in text and "SolverError: stuck" in text
+
+
+def scored(task_id, success, eff, invalid, excluded=False):
+    return {"id": task_id, "report": {"grade": {"success": success, "action_efficiency": eff,
+                                                "invalid_actions": invalid, "excluded": excluded}}}
+
+
+def test_task_lines_mark_changes_success_first():
+    prev = {"results": [scored("torch", False, None, 5), scored("cake", True, 0.9, 0),
+                        scored("lead", True, 0.8, 2), scored("lantern", True, 0.8, 4),
+                        scored("beacon", True, 1.0, 0), scored("smoker", True, 0.5, 1)]}
+    run = {"results": [scored("torch", True, 0.6, 3), scored("cake", False, None, 7),
+                       scored("lead", True, 0.7, 0), scored("lantern", True, 0.8, 1),
+                       scored("beacon", True, 1.0, 0), {"id": "smoker", "crash": "boom"}]}
+    lines = [" ".join(line.split()) for line in task_lines(run, prev)]
+    assert lines == ["torch ✗ → ✓ eff – → 0.6 invalid 5 → 3 ← better",
+                     "cake ✓ → ✗ eff 0.9 → – invalid 0 → 7 ← worse",
+                     "lead ✓ → ✓ eff 0.8 → 0.7 invalid 2 → 0 ← worse",  # efficiency before invalid
+                     "lantern ✓ → ✓ eff 0.8 → 0.8 invalid 4 → 1 ← better",
+                     "beacon ✓ → ✓ eff 1.0 → 1.0 invalid 0 → 0",
+                     "smoker not scored (runner crashed)"]
+
+
+def test_task_lines_without_a_comparable_previous_show_this_run_only():
+    prev = {"results": [scored("torch", True, 0.9, 0, excluded=True)]}
+    run = {"results": [scored("torch", True, 0.7, 1)]}
+    assert " ".join(task_lines(run, prev)[0].split()) == "torch ✓ eff 0.7 invalid 1"
+
+
+def test_read_task_finds_one_task_or_lists_the_ids(book):
+    run = {"results": [{"id": "torch", "crash": "boom"}, {"id": "cake", "crash": "bang"}]}
+    assert read_task(run, "cake", book).startswith("### cake · runner crashed")
+    assert read_task(run, "beacon", book) == "error: no task 'beacon'; the training tasks are: torch, cake"

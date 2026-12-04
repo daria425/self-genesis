@@ -110,6 +110,62 @@ def render(run: Mapping[str, Any], book: RecipeBook) -> str:
     return "\n".join(lines)
 
 
+def read_task(run: Mapping[str, Any], task_id: str, book: RecipeBook) -> str:
+    """One task's full section from a run, as the Meta Agent's `read_task` tool shows it. Pure
+    given the book."""
+    for r in run["results"]:
+        if r["id"] == task_id:
+            return "\n".join(task_section(r, book))
+    return (f"error: no task {task_id!r}; the training tasks are: "
+            + ", ".join(r["id"] for r in run["results"]))
+
+
+def task_row(result: Mapping[str, Any]) -> dict[str, Any] | None:
+    """success / action_efficiency / invalid of one task; None if it crashed or is excluded
+    from scores (an infra error), so it isn't compared. Pure."""
+    if "crash" in result or result["report"]["grade"]["excluded"]:
+        return None
+    g = result["report"]["grade"]
+    return {"success": g["success"], "eff": g["action_efficiency"], "invalid": g["invalid_actions"]}
+
+
+def _change(before: Mapping[str, Any], after: Mapping[str, Any]) -> str:
+    """better / worse / '' for one task: success first, then efficiency, then invalid."""
+    if before["success"] != after["success"]:
+        return "better" if after["success"] else "worse"
+    for key, sign in (("eff", 1), ("invalid", -1)):
+        b, a = before[key], after[key]
+        if b is not None and a is not None and a != b:
+            return "better" if (a - b) * sign > 0 else "worse"
+    return ""
+
+
+def _fmt(v: Any) -> str:
+    return "–" if v is None else str(round(v, 2))
+
+
+def task_lines(run: Mapping[str, Any], prev: Mapping[str, Any]) -> list[str]:
+    """One line per training task: this run against `prev`, with changes marked. Pure."""
+    before = {r["id"]: task_row(r) for r in prev["results"]}
+    width = max((len(r["id"]) for r in run["results"]), default=0)
+    out = []
+    for r in run["results"]:
+        a, b = task_row(r), before.get(r["id"])
+        name = r["id"].ljust(width)
+        if a is None:
+            out.append(f"  {name}  not scored ({'runner crashed' if 'crash' in r else 'infra error'})")
+            continue
+        if b is None:
+            out.append(f"  {name}  {'✓' if a['success'] else '✗'}   eff {_fmt(a['eff'])}   "
+                       f"invalid {a['invalid']}")
+            continue
+        mark = _change(b, a)
+        out.append(f"  {name}  {'✓' if b['success'] else '✗'} → {'✓' if a['success'] else '✗'}   "
+                   f"eff {_fmt(b['eff'])} → {_fmt(a['eff'])}   invalid {b['invalid']} → {a['invalid']}"
+                   + (f"   ← {mark}" if mark else ""))
+    return out
+
+
 if __name__ == "__main__":  # uv run python -m frozen.runner.digest runs/<run_id>/train.json
     import json
     import sys

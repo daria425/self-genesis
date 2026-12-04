@@ -1,4 +1,4 @@
-"""Meta Agent: file tools stay inside harness/, and the loop ends the right way."""
+"""Meta Agent: file tools stay inside harness/, and the session loop ends the right way."""
 
 import json
 from types import SimpleNamespace
@@ -20,11 +20,17 @@ def files(tmp_path):
 
 
 @pytest.mark.parametrize("path", ["../secret.txt", "/etc/passwd", "a/../../secret.txt", "", "  ",
-                                  "__pycache__/x.pyc",
-                                  "harness/agent.py"])  # s3 it4: never loaded
+                                  "__pycache__/x.pyc", "harness/../secret.txt"])
 def test_paths_outside_harness_are_refused(files, path):
     with pytest.raises(PathError):
         files.resolve(path)
+
+
+def test_a_leading_harness_prefix_is_stripped(files):
+    # s7: lfm wrote harness/agent.py every time and read the refusal as relative already
+    files.write_file("harness/prompt.md", "x")
+    assert files.read_file("prompt.md") == "x"
+    assert not (files.root / "harness").exists()
 
 
 def test_symlink_pointing_outside_is_refused(files):
@@ -70,23 +76,44 @@ class Script:
                                finish_reason="tool_calls" if reply else "stop")
 
 
+def play(client, files, max_submits=1, on_submit=lambda note: ("scored", False), **kw):
+    return run("digest", client, files, CONFIG, on_submit, max_submits, prompt="SYSTEM", **kw)
+
+
 def test_edits_then_submits(files):
     client = Script([call("read_file", path="prompt.md")],
                     [call("write_file", path="prompt.md", content="play better")],
                     [call("submit", note="Sharper prompt; torch, lantern; fewer invalid actions.")])
-    sub = run("digest", client, files, CONFIG, prompt="SYSTEM")
-    assert sub.status == "submitted" and sub.turns == 3
-    assert sub.note.startswith("Sharper prompt")
+    sub = play(client, files)
+    assert sub.status == "done" and sub.turns == 3
+    assert sub.notes[0].startswith("Sharper prompt")
     assert files.read_file("prompt.md") == "play better"
     tool_results = [m["content"] for m in client.seen[1] if m["role"] == "tool"]
     assert tool_results == ["play well"]
 
 
+def test_each_submit_is_scored_and_the_session_continues_on_the_same_files(files):
+    scored = []
+
+    def on_submit(note):
+        scored.append((note, files.read_file("prompt.md")))
+        return f"result {len(scored)}", False
+
+    client = Script([call("write_file", path="prompt.md", content="v1")],
+                    [call("submit", note="first")],
+                    [call("write_file", path="prompt.md", content="v2")],
+                    [call("submit", note="second")])
+    sub = play(client, files, max_submits=2, on_submit=on_submit)
+    assert sub.status == "done" and sub.notes == ("first", "second") and sub.turns == 4
+    assert scored == [("first", "v1"), ("second", "v2")]
+    assert client.seen[2][-1] == {"role": "tool", "tool_call_id": "c-submit", "content": "result 1"}
+
+
 def test_tool_errors_go_back_to_the_model_and_the_loop_continues(files):
     client = Script([call("read_file", path="../secret.txt"), call("read_file", path="nope.md")],
                     [call("submit", note="")], [call("submit", note="done")])
-    sub = run("digest", client, files, CONFIG, prompt="SYSTEM")
-    assert sub.status == "submitted"
+    sub = play(client, files)
+    assert sub.status == "done" and sub.notes == ("done",)
     results = [m["content"] for m in client.seen[1] if m["role"] == "tool"]
     assert results[0].startswith("error:") and "outside harness/" in results[0]
     assert results[1] == "error: nope.md: no such file"
@@ -95,14 +122,14 @@ def test_tool_errors_go_back_to_the_model_and_the_loop_continues(files):
 
 def test_a_reply_without_tool_calls_gets_a_nudge(files):
     client = Script([], [call("submit", note="ok")])
-    assert run("digest", client, files, CONFIG, prompt="SYSTEM").status == "submitted"
+    assert play(client, files).status == "done"
     assert client.seen[1][-1]["role"] == "user" and "submit(note)" in client.seen[1][-1]["content"]
 
 
 def test_an_empty_reply_is_not_sent_back_and_running_out_of_tokens_is_named(files):
     # s3 it6: an empty assistant turn went back to the provider, which answered HTTP 400
     client = Script([call("list_files")], "length", [call("submit", note="ok")])
-    assert run("digest", client, files, CONFIG, prompt="SYSTEM").status == "submitted"
+    assert play(client, files).status == "done"
     sent = client.seen[2]
     assert all(m.get("content") or m.get("tool_calls") for m in sent if m["role"] == "assistant")
     assert sent[-1]["role"] == "user" and "ran out of tokens" in sent[-1]["content"]
@@ -110,18 +137,32 @@ def test_an_empty_reply_is_not_sent_back_and_running_out_of_tokens_is_named(file
 
 def test_validate_reports_back_to_the_model(files):
     client = Script([call("validate")], [call("submit", note="ok")])
-    sub = run("digest", client, files, CONFIG, prompt="SYSTEM", validate=lambda: "tools.json: bad")
-    assert sub.status == "submitted"
+    sub = play(client, files, validate=lambda: "tools.json: bad")
+    assert sub.status == "done"
     assert client.seen[1][-1] == {"role": "tool", "tool_call_id": "c-validate",
                                   "content": "tools.json: bad"}
 
 
-def test_running_out_of_turns_is_no_submit(files):
-    client = Script(*[[call("list_files")]] * 4)
-    sub = run("digest", client, files, CONFIG, prompt="SYSTEM")
-    assert sub.status == "no_submit" and sub.note is None and sub.turns == 4
+def test_read_task_reports_back_to_the_model(files):
+    client = Script([call("read_task", task="torch")], [call("submit", note="ok")])
+    play(client, files, read_task=lambda task: f"run of {task}")
+    assert client.seen[1][-1]["content"] == "run of torch"
 
 
-def test_failed_model_call_ends_the_attempt(files):
-    sub = run("digest", Script("fail"), files, CONFIG, prompt="SYSTEM")
-    assert sub.status == "error" and sub.error == "502"
+def test_on_submit_can_stop_the_session_early(files):
+    client = Script([call("submit", note="a")])
+    sub = play(client, files, max_submits=5, on_submit=lambda note: ("perfect", True))
+    assert sub.status == "stopped" and sub.notes == ("a",)
+
+
+def test_the_turn_budget_counts_from_the_last_submit(files):
+    # max_turns 4: 3 turns + submit, then 4 more turns without one ends the session
+    client = Script(*[[call("list_files")]] * 3, [call("submit", note="a")],
+                    *[[call("list_files")]] * 4)
+    sub = play(client, files, max_submits=3)
+    assert sub.status == "out_of_turns" and sub.notes == ("a",) and sub.turns == 8
+
+
+def test_failed_model_call_ends_the_session_and_keeps_earlier_submits(files):
+    sub = play(Script([call("submit", note="a")], "fail"), files, max_submits=2)
+    assert sub.status == "error" and sub.error == "502" and sub.notes == ("a",)
