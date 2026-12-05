@@ -65,11 +65,11 @@ def test_classify(outcome, verdict):
     assert classify(outcome) == verdict
 
 
-def test_backoff_honours_retry_after_seconds_capped_else_doubles():
+def test_backoff_honours_retry_after_seconds_capped_else_triples_from_5s():
     assert backoff(1, "7") == 7.0
-    assert backoff(1, "9999") == 30.0
-    assert backoff(1, "Wed, 21 Oct 2026 07:28:00 GMT") == 1.0  # dates fall back
-    assert [backoff(n, None) for n in (1, 2, 3)] == [1.0, 2.0, 4.0]
+    assert backoff(1, "9999") == 120.0
+    assert backoff(1, "Wed, 21 Oct 2026 07:28:00 GMT") == 5.0  # dates fall back
+    assert [backoff(n, None) for n in (1, 2, 3, 4)] == [5.0, 15.0, 45.0, 120.0]
 
 
 # --- retry loop ---------------------------------------------------------------
@@ -79,7 +79,7 @@ def test_503_then_200_succeeds_after_one_retry():
     sleeps = []
     out = chat(script, sleeps)(MESSAGES, model=MODEL, provider=PROVIDER)
     assert out.error is None and out.content == "hello"
-    assert len(script.requests) == 2 and sleeps == [1.0]
+    assert len(script.requests) == 2 and sleeps == [5.0]
 
 
 def test_429_waits_for_retry_after():
@@ -244,3 +244,9 @@ def test_check_supported_looks_only_at_the_pinned_provider():
 ])
 def test_is_provider_matches_served_name_to_slug(served, provider, ok):
     assert is_provider(served, provider) is ok
+
+
+def test_credits_left_is_bought_minus_used():
+    script = Script(httpx.Response(200, json={"data": {"total_credits": 35, "total_usage": 33.25}}))
+    assert chat(script).credits_left() == 1.75
+    assert script.requests[0].url.path.endswith("/credits")

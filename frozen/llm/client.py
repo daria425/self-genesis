@@ -11,7 +11,9 @@ Every call either uses exactly the parameters asked for or fails with a clear re
 - `check_supported` fails before a run if the pinned provider's endpoints don't support the
   parameters
 - the served model and provider must be the requested ones
-- a timeout is never retried; 429, 502-504 and connection errors are retried at most twice
+- a timeout is never retried; 429, 502-504 and connection errors are retried up to
+  `MAX_RETRIES` times with a growing wait (5 s, 15 s, 45 s, 2 min: about 3.5 min in all), so a
+  short outage or a rate limit doesn't end a run
 - 402 `in_flight_budget_exhausted` (too much in flight for the account balance) is waited out,
   up to `MAX_BUDGET_WAITS` times: it clears as other calls finish. Other 402s fail.
 
@@ -34,9 +36,10 @@ log = logging.getLogger(__name__)
 OPENROUTER_URL = "https://openrouter.ai/api/v1"
 REQUEST_TIMEOUT = 120.0  # seconds to wait for a reply; a timeout ends the run as a model failure
 CONNECT_TIMEOUT = 10.0
-MAX_RETRIES = 2
+MAX_RETRIES = 4
 RETRY_STATUSES = frozenset({429, 502, 503, 504})
-MAX_BACKOFF = 30.0
+MAX_BACKOFF = 120.0
+FIRST_BACKOFF = 5.0
 MAX_BUDGET_WAITS = 20
 BUDGET_EXHAUSTED = "in_flight_budget_exhausted"
 
@@ -77,13 +80,14 @@ def classify(outcome: int | BaseException, body: str = "") -> Literal["retry", "
 
 
 def backoff(attempt: int, retry_after: str | None) -> float:
-    """Seconds to wait before retry number `attempt` (1-based). Honours `Retry-After` seconds."""
+    """Seconds to wait before retry number `attempt` (1-based): `Retry-After` seconds if given,
+    else 5 s tripling each time; both capped at `MAX_BACKOFF`."""
     if retry_after is not None:
         try:
             return min(max(float(retry_after), 0.0), MAX_BACKOFF)
         except ValueError:
             pass  # an HTTP date; fall back to exponential
-    return min(2.0 ** (attempt - 1), MAX_BACKOFF)
+    return min(FIRST_BACKOFF * 3.0 ** (attempt - 1), MAX_BACKOFF)
 
 
 def required_parameters(params: Mapping[str, Any]) -> set[str]:
@@ -200,6 +204,13 @@ class OpenRouterChat:
             raise UnsupportedParameters(
                 f"{model} on {provider}: no endpoint supports {sorted(needed)}; "
                 f"missing {sorted(missing)}")
+
+    def credits_left(self) -> float:
+        """Dollars left on the account (credits bought minus used). Raises on an HTTP error."""
+        response = self._http.get("/credits")
+        response.raise_for_status()
+        data = response.json()["data"]
+        return float(data["total_credits"]) - float(data["total_usage"])
 
     def __call__(self, messages: list[dict], **params: Any) -> Completion:
         model = params["model"]

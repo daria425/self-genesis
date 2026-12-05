@@ -4,6 +4,10 @@ Loops `run_episode` over `frozen/tasks/tasks.json`, a few tasks at a time. The m
 is preflighted once for the whole set. Every episode trace in Langfuse gets the run id as
 its session id and the bucket as a tag, so one eval run can be filtered in the UI.
 
+Tasks that end as `infra_error` (rate limits, an outage that outlasted the client's retries) are
+played once more after the first pass, and the second result counts: a few lost tasks shouldn't
+decide which harness is best (s10 submit 3). The ids played again are kept as `rerun`.
+
 The summary is what the gate (phase 9) compares; for train, the per-task reports are
 rendered by `frozen.runner.digest` into what the Meta Agent reads. Results are written to
 `runs/<run_id>/<bucket>.json`.
@@ -91,6 +95,12 @@ def summarize(results: Sequence[dict[str, Any]]) -> dict[str, Any]:
     }
 
 
+def infra_ids(results: Sequence[dict[str, Any]]) -> list[str]:
+    """Ids of the tasks whose run ended as `infra_error`. Pure."""
+    return [r["id"] for r in results
+            if "report" in r and r["report"]["grade"]["status"] == "infra_error"]
+
+
 def _one(spec: TaskSpec, harness: Harness, client: OpenRouterChat, book: RecipeBook,
          session_id: str, tags: Sequence[str], model: str, provider: str) -> dict[str, Any]:
     out: dict[str, Any] = {"id": spec.id, "tags": list(spec.tags)}
@@ -139,15 +149,24 @@ def run_eval(
     log.info("eval %s: %d %s tasks, model %s on %s, %d workers",
              run_id, len(specs), bucket, model, provider, workers)
 
-    with ThreadPoolExecutor(workers) as pool:
-        results = list(pool.map(
-            lambda s: _one(s, harness, client, book, session_id, tags, model, provider), specs))
+    def play(batch: Sequence[TaskSpec], extra: Sequence[str] = ()) -> list[dict[str, Any]]:
+        with ThreadPoolExecutor(min(workers, len(batch))) as pool:
+            return list(pool.map(lambda s: _one(s, harness, client, book, session_id,
+                                                [*tags, *extra], model, provider), batch))
+
+    results = play(specs)
+    rerun = infra_ids(results)
+    if rerun:
+        log.info("eval %s: %d infra errors, playing them again: %s", run_id, len(rerun),
+                 ", ".join(rerun))
+        again = dict(zip(rerun, play([s for s in specs if s.id in rerun], ["rerun"])))
+        results = [again.get(r["id"], r) for r in results]
     get_client().flush()
 
     out = {"run_id": run_id, "bucket": bucket, "model": model, "provider": provider,
            "harness_hash": version,
            "session_id": session_id,
-           "summary": summarize(results), "results": results}
+           "summary": summarize(results), "rerun": rerun, "results": results}
     path = out_dir / run_id / f"{bucket}.json"
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(out, indent=2) + "\n")

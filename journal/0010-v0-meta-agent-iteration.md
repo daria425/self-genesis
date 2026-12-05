@@ -80,3 +80,17 @@ Other changes that come with this: the runner pins the Task Runner's model (ADR-
 
 - **The best is ours, not the Meta Agent's feedback.** A result no longer says `NEW BEST` / `not the new best` or shows a best column; it shows train metrics for baseline / previous scored submit / this, and the per-task lines. The prompt says what a better harness does (success first, then efficiency) and that other unseen tasks exist, not how the best is picked. Why (Daria): knowing the rule invites optimising for our selection rather than the task, and "not the best" could mean held-back success dropped, a bit of held-back information. `gate.decide_best`, `best/<session>` and the history are unchanged.
 - **`edit_file(path, old, new)`**: replaces one exact piece of text (`old` must occur once). In s10 qwen rewrote the 7 KB `agent.py` 11 times between two submits with `write_file`; in s9 a full rewrite of `prompt.md` dropped the action list. An edit counts as a change for `submit`, like `write_file` and `delete_file`.
+
+## Revision 2026-12-05 (2): reliability for long runs
+
+The loop has to run unattended (N ≈ 20, overnight). s8 died on a 402 (out of credits), s10 lost a submit to two rate-limited tasks, and s11 spent its last 50 turns on one broken `tools.json`, so three of five submits never happened.
+
+- **Worktree.** A session runs in `<repo>-sessions/<session>` on `meta/<session>`; the main checkout is never switched. Evals run the worktree's `scripts/eval.py` and write to the main `runs/` (`--runs`), so cached baselines still match. The worktree is removed at the end; the branches stay.
+- **Stuck → reset, not end.** When a submit runs out of turns, the abandoned edits are saved as `stuck<k>.diff`, `harness/` is hard-reset to the last submit's commit (HEAD of `meta/<session>`), the Meta Agent is told so, and it gets a fresh budget; at most twice per run. The prompt says this up front.
+- **Resume.** The conversation is saved after every turn (`conversation.json`), the baseline's run ids in `baseline.json`. `--resume` recreates the worktree, puts unsubmitted edits back in the tree, rebuilds best / previous from `history.jsonl` and continues the conversation with a short note. `-n` is the session's total.
+- **Clean pauses.** A submit isn't played when credits are below $5 (OpenRouter `/credits`), and an eval that lost more than a quarter of its tasks (excluded or crashed) isn't scored; both end the session as `paused`, resumable, and the submit in flight is submitted again on resume. A session doesn't start below $5.
+- **Stops.** No new best in 5 submits in a row (`PATIENCE`) ends the session, next to the perfect-train stop. A Meta Agent prompt past 700k tokens ends it as `context_full` (no compaction yet; qwen's limit is 1M; s11 grew 20–35k per submit).
+- **Infra noise.** The eval runner plays `infra_error` tasks once more and keeps the second result (`rerun` in the report). The client retries 429/5xx four times (5 s, 15 s, 45 s, 2 min) instead of twice up to 30 s.
+- **Readable trail.** `progress.md`: the baseline, one row per submit (held-back included, it's ours), resets, pauses and how the session ended.
+
+Deferred: memory/compaction, K candidates in parallel, a cap on Task Runner calls per episode, Docker isolation.

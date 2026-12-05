@@ -1,4 +1,9 @@
-from frozen.runner.eval import summarize
+import json
+import threading
+
+from frozen.llm.client import Completion
+from frozen.runner.eval import infra_ids, run_eval, summarize
+from frozen.tasks.tasks import load
 
 
 def result(id_, tags, success=True, status="done", efficiency=0.5, invalid=0, waste=0,
@@ -37,3 +42,39 @@ def test_summary_with_nothing_scored_has_no_rates():
     assert s["scored"] == 0
     assert s["success_rate"] is s["mean_action_efficiency"] is s["mean_invalid_actions"] is None
     assert s["mean_lookup_ratio"] is None
+
+
+def test_infra_ids_are_the_tasks_that_ended_as_infra_errors():
+    def r(task_id, status):
+        return {"id": task_id, "report": {"grade": {"status": status}}}
+    results = [r("a", "done"), r("b", "infra_error"), {"id": "c", "crash": "boom"},
+               r("d", "infra_error")]
+    assert infra_ids(results) == ["b", "d"]
+
+
+def test_infra_errors_are_played_once_more_and_the_second_result_counts(tmp_path, monkeypatch):
+    """The real eval runner (three train tasks, to keep it quick), only the HTTP client faked:
+    every first call fails as infra, every later one says done."""
+    specs = load("train")[:3]
+    monkeypatch.setattr("frozen.runner.eval.load", lambda bucket: specs)
+    class Client:
+        def __init__(self):
+            self.calls, self.lock = 0, threading.Lock()
+
+        def check_supported(self, params):
+            pass
+
+        def __call__(self, messages, **params):
+            with self.lock:
+                self.calls += 1
+                first_pass = self.calls <= n
+            if first_pass:
+                return Completion(error="HTTP 502: busy", error_kind="infra")
+            done = {"id": "d", "type": "function", "function": {"name": "done", "arguments": "{}"}}
+            return Completion(tool_calls=(done,), finish_reason="tool_calls")
+
+    n = len(specs)
+    out = run_eval("train", client=Client(), out_dir=tmp_path, run_id="r")
+    assert sorted(out["rerun"]) == sorted(s.id for s in specs)
+    assert out["summary"]["excluded"] == 0 and out["summary"]["statuses"] == {"done": n}
+    assert json.loads((tmp_path / "r" / "train.json").read_text())["rerun"] == out["rerun"]

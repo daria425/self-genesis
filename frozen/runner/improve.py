@@ -8,18 +8,26 @@ told: no verdict, nothing from the gate).
   once, and compared with the session's best so far (`gate.decide_best`, for us); the train result
   goes back to the Meta Agent as `submit`'s tool result. Nothing is reverted: the next change builds on
   the files as they are.
-- Git: every submitted change is committed on `meta/<session>` with its outcome, so the branch
-  is the full trail. `best/<session>` points at the best commit (the base until something
-  beats the baseline). Neither is merged anywhere; that's left to us. The working tree must be
-  clean when a session starts, and a session name can't be reused.
+- Git: the session runs in its own worktree (`<repo>-sessions/<session>`, on `meta/<session>`),
+  so the main checkout is never switched and stays free to work in. Every submitted change is
+  committed on `meta/<session>` with its outcome, so the branch is the full trail.
+  `best/<session>` points at the best commit (the base until something beats the baseline).
+  Neither is merged anywhere; that's left to us. The worktree is removed at the end; the
+  branches stay. The main working tree must be clean when a session starts, and a session name
+  can't be reused.
 - Baselines (train and gate) are taken once, before the Meta Agent starts, and reused from
   `runs/` when an eval of the same harness content (`harness_hash`) on the same model and
   provider exists.
-- Candidate evals and the load check happen in subprocesses, because `frozen/` imports
-  `harness.agent` and the edited code has to be imported fresh.
+- Candidate evals and the load check happen in subprocesses in the worktree, because `frozen/`
+  imports `harness.agent` and the edited code has to be imported fresh. Eval reports still go to
+  the main repo's `runs/`.
 - Each submit is appended to `runs/meta/<session>/history.jsonl`, with its diff next to it;
   the first message is saved there too, and `session.json` at the end.
 - Langfuse: one session (`meta-<session>`) holding the Meta Agent trace and every eval.
+- Long runs: a session stops on its own after `PATIENCE` submits without a new best, and pauses
+  (resumable with `resume=True`) when credits drop under `MIN_CREDITS` dollars or an eval lost
+  more than `MAX_LOST` of its tasks to infra errors or crashes. The Meta Agent's conversation is
+  saved after every turn; when a submit runs out of turns, the files go back to the last submit.
 """
 
 import json
@@ -29,6 +37,7 @@ import sys
 from collections.abc import Callable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
+from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -47,11 +56,22 @@ SHOWN = (("success_rate", "success"), ("mean_action_efficiency", "action_efficie
          ("mean_invalid_actions", "invalid"), ("mean_lookup_ratio", "lookup_ratio"),
          ("mean_inventory_checks", "inventory_checks"), ("mean_waste", "waste"))
 
-Evaluate = Callable[[str, str, str, Sequence[str]], dict[str, Any]]  # bucket, run_id, session, tags
+# work root (the session's worktree), bucket, run_id, session, tags -> eval report
+PATIENCE = 5  # submits in a row without a new best end the session
+MIN_CREDITS = 5.0  # dollars; below this the session pauses before the next eval
+MAX_LOST = 0.25  # share of an eval's tasks that may end excluded or crashed
+
+
+class Pause(Exception):
+    """Stop the session now so it can be resumed later (low credits, an unusable eval)."""
+
+
+Evaluate = Callable[[Path, str, str, str, Sequence[str]], dict[str, Any]]
 LoadCheck = Callable[[Path], list[str]]  # repo root -> why the harness doesn't load
 OnSubmit = Callable[[str], tuple[str, bool]]  # note -> (result text for the Meta Agent, stop)
 ReadTask = Callable[[str], str]  # task id -> its full run in the latest scored harness
-Meta = Callable[[str, str, OnSubmit, ReadTask, int], Any]  # message, session, ..., max_submits -> Session
+# work root, message, session, on_submit, read_task, max_submits -> Session
+Meta = Callable[[Path, str, str, OnSubmit, ReadTask, int], Any]
 
 
 # --- git ----------------------------------------------------------------------------
@@ -180,19 +200,27 @@ def find_run(bucket: str, version: str, runs: Path = RUNS,
     return None
 
 
-def eval_subprocess(bucket: str, run_id: str, session: str, tags: Sequence[str]) -> dict[str, Any]:
-    """`scripts/eval.py` in a fresh interpreter, so it imports the harness as it is on disk."""
-    cmd = [sys.executable, str(ROOT / "scripts" / "eval.py"), bucket, "--run-id", run_id,
-           "--session", session, *(a for t in tags for a in ("--tag", t))]
+def eval_subprocess(root: Path, bucket: str, run_id: str, session: str, tags: Sequence[str],
+                    runs: Path = RUNS) -> dict[str, Any]:
+    """`root`'s `scripts/eval.py` in a fresh interpreter, so it imports the harness as it is on
+    disk there; the report goes to `runs` (the main repo's, not the worktree's)."""
+    cmd = [sys.executable, str(root / "scripts" / "eval.py"), bucket, "--run-id", run_id,
+           "--session", session, "--runs", str(runs), *(a for t in tags for a in ("--tag", t))]
     log.info("eval %s (%s)", bucket, run_id)
-    subprocess.run(cmd, cwd=ROOT, check=True)
-    return json.loads((RUNS / run_id / f"{bucket}.json").read_text())
+    subprocess.run(cmd, cwd=root, check=True)
+    return json.loads((runs / run_id / f"{bucket}.json").read_text())
 
 
-def meta_default(message: str, session: str, on_submit: OnSubmit, read_task: ReadTask,
-                 max_submits: int, root: Path = ROOT, client: Any = None) -> Any:
+def worktree_dir(root: Path, session: str) -> Path:
+    """Where a session's worktree lives: beside the repo, never inside it."""
+    return root.parent / f"{root.name}-sessions" / session
+
+
+def meta_default(root: Path, message: str, session: str, on_submit: OnSubmit,
+                 read_task: ReadTask, max_submits: int, client: Any = None, **more: Any) -> Any:
     """The real Meta Agent: frozen client, its own config, file tools on harness/. `client`
-    is only for tests; real runs use the OpenRouter client."""
+    is only for tests; real runs use the OpenRouter client. `more` goes to `run` as it is
+    (`on_stuck`, `on_turn`, and `messages` / `edited` to resume)."""
     from langfuse import propagate_attributes
 
     from frozen.llm.client import OpenRouterChat
@@ -202,7 +230,54 @@ def meta_default(message: str, session: str, on_submit: OnSubmit, read_task: Rea
     client.check_supported(config.params())
     with propagate_attributes(session_id=session, tags=["meta-agent"]):
         return run(message, client, FileTools(root / "harness"), config, on_submit, max_submits,
-                   validate=lambda: validate(root), read_task=read_task)
+                   validate=lambda: validate(root), read_task=read_task, **more)
+
+
+CONVERSATION = "conversation.json"  # the Meta Agent's messages, saved after every turn
+BASELINE = "baseline.json"  # the baseline's run ids and commit, so a resumed session finds them
+
+STUCK = ("Your turn budget for this submit ran out: {turns} model calls without a submit. "
+         "harness/ is reset to {where}, so the edits you made since then are gone. Start your "
+         "change again from there, and run validate() before you submit.")
+RESUMED = ("(The session was interrupted and resumes here. harness/ is as you left it; carry "
+           "on where you were.)")
+
+
+def lost(report: Mapping[str, Any], max_lost: float = MAX_LOST) -> str | None:
+    """Why an eval can't be scored, or None: more than `max_lost` of its tasks ended excluded
+    (infra errors left after the rerun) or crashed. Pure."""
+    summary = report["summary"]
+    gone = summary["excluded"] + summary["crashed"]
+    if summary["tasks"] and gone / summary["tasks"] > max_lost:
+        return (f"eval {report['run_id']}: {gone} of {summary['tasks']} tasks lost to infra "
+                f"errors or crashes ({summary['statuses']})")
+    return None
+
+
+PROGRESS_HEAD = ("| submit | at (UTC) | outcome | train success / eff / invalid | "
+                 "held-back success / eff / invalid | note |\n| --- | --- | --- | --- | --- | --- |\n")
+
+
+def progress_line(record: Mapping[str, Any]) -> str:
+    """One row of `progress.md` for a submit record (ours: held-back numbers shown). Pure."""
+    def sei(m: Mapping[str, Any] | None) -> str:
+        if not m:
+            return "–"
+        return " / ".join(_num(m[k]) for k in ("success", "action_efficiency", "invalid"))
+    note = record["note"].splitlines()[0][:100].replace("|", "/") if record["note"] else ""
+    reasons = "; ".join(record.get("reasons") or []).replace("|", "/").replace("\n", " ")[:120]
+    outcome = record["outcome"] + (f" ({reasons})" if record["outcome"] == "rejected_check" else "")
+    return (f"| {record['submit']} | {record['at'][11:16]} | {outcome} | "
+            f"{sei(record.get('train'))} | {sei(record.get('gate_private'))} | {note} |\n")
+
+
+def openrouter_credits() -> float:
+    from frozen.llm.client import OpenRouterChat
+    return OpenRouterChat().credits_left()
+
+
+def load_run(runs: Path, run_id: str, bucket: str) -> dict[str, Any]:
+    return json.loads((runs / run_id / f"{bucket}.json").read_text())
 
 
 # --- one session ----------------------------------------------------------------------
@@ -211,44 +286,72 @@ def improve_session(
     session: str,
     max_submits: int,
     *,
+    resume: bool = False,
     root: Path = ROOT,
     runs: Path = RUNS,
-    evaluate: Evaluate = eval_subprocess,
+    evaluate: Evaluate | None = None,
     load_check: LoadCheck = load_problems,
     meta: Meta = meta_default,
     book: RecipeBook | None = None,
     base: str = "main",
+    credits: Callable[[], float] = openrouter_credits,
 ) -> dict[str, Any]:
     """Run one session and return its summary (also saved as `session.json`).
 
-    Works on `meta/<session>`, created from `base`, and switches back to the starting branch
-    afterwards. Anything the Meta Agent left unsubmitted at the end is committed too, so the
-    tree is clean again.
+    Works in a worktree on `meta/<session>`, created from `base`; `root` (the main checkout)
+    is never switched. Anything the Meta Agent left unsubmitted at the end is committed too,
+    then the worktree is removed.
+
+    `resume` picks up a session that ended early (a failed model call, out of credits, a
+    crash): same branch, the saved conversation, submits counted on from `history.jsonl`, and
+    `max_submits` is the session's total, not what's left.
     """
-    repo = Repo(root)
-    if repo.changed():
-        raise RuntimeError(f"working tree not clean: {repo.changed()[:5]}")
-    out_dir = runs / "meta" / session
-    if repo.has_branch(f"meta/{session}") or out_dir.exists():
-        raise RuntimeError(f"session {session} exists already; pick a new name")
-    start = repo.branch()
-    repo.git("checkout", "-q", "-b", f"meta/{session}", base)
+    evaluate = evaluate or partial(eval_subprocess, runs=runs)
+    main = Repo(root)
+    if main.changed():
+        raise RuntimeError(f"working tree not clean: {main.changed()[:5]}")
+    if (left := credits()) < MIN_CREDITS:
+        raise RuntimeError(f"only ${left:.2f} of OpenRouter credits left (minimum ${MIN_CREDITS})")
+    out_dir, work, branch = runs / "meta" / session, worktree_dir(root, session), f"meta/{session}"
+    if resume:
+        if not main.has_branch(branch) or not (out_dir / CONVERSATION).exists():
+            raise RuntimeError(f"session {session} can't be resumed: no branch {branch} or no "
+                               f"saved conversation in {out_dir}")
+        if not work.exists():  # it is still there only if the last run was killed
+            main.git("worktree", "add", "-q", str(work), branch)
+    else:
+        if main.has_branch(branch) or out_dir.exists() or work.exists():
+            raise RuntimeError(f"session {session} exists already; pick a new name or --resume")
+        work.parent.mkdir(parents=True, exist_ok=True)
+        main.git("worktree", "add", "-q", "-b", branch, str(work), base)
+    repo = Repo(work)
+    log.info("session %s: worktree %s", session, work)
+    if resume and repo.git("log", "-1", "--format=%s").startswith(
+            f"meta {session}: unsubmitted edits"):
+        repo.git("reset", "-q", "HEAD~1")  # back in the tree, where the Meta Agent left them
     try:
-        return _session(session, max_submits, repo, out_dir, runs, evaluate, load_check, meta, book)
+        return _session(session, max_submits, repo, out_dir, runs, evaluate, load_check, meta,
+                        book, resume, credits)
     finally:
         if repo.changed():
             repo.commit_all(f"meta {session}: unsubmitted edits at the end")
-        repo.git("checkout", "-q", start)
+        main.git("worktree", "remove", str(work))
 
 
 def _session(session: str, max_submits: int, repo: Repo, out_dir: Path, runs: Path,
              evaluate: Evaluate, load_check: LoadCheck, meta: Meta,
-             book: RecipeBook | None) -> dict[str, Any]:
+             book: RecipeBook | None, resume: bool,
+             credits: Callable[[], float]) -> dict[str, Any]:
     harness_dir = repo.root / "harness"
-    out_dir.mkdir(parents=True)
-    history_path = out_dir / "history.jsonl"
+    history_path, conversation_path = out_dir / "history.jsonl", out_dir / CONVERSATION
     lf_session = f"meta-{session}"
     started = datetime.now(UTC).isoformat(timespec="seconds")
+    if resume:
+        previous = out_dir / "session.json"
+        if previous.exists():
+            started = json.loads(previous.read_text())["started"]
+    else:
+        out_dir.mkdir(parents=True)
 
     def both(run_one: Callable[[str], dict[str, Any]]) -> tuple[dict[str, Any], dict[str, Any]]:
         """Train and gate at the same time (each eval is its own subprocess)."""
@@ -256,24 +359,59 @@ def _session(session: str, max_submits: int, repo: Repo, out_dir: Path, runs: Pa
             train, gate = pool.map(run_one, ("train", "gate"))
         return train, gate
 
-    version = harness_hash(harness_dir)
+    if resume:
+        saved = json.loads((out_dir / BASELINE).read_text())
+        base_train, base_gate = (load_run(runs, saved[b], b) for b in ("train", "gate"))
+        base_commit = saved["commit"]
+    else:
+        version = harness_hash(harness_dir)
 
-    def baseline(bucket: str) -> dict[str, Any]:
-        return find_run(bucket, version, runs) or evaluate(
-            bucket, f"{session}-baseline-{bucket}", lf_session, ["baseline"])
+        def baseline(bucket: str) -> dict[str, Any]:
+            return find_run(bucket, version, runs) or evaluate(
+                repo.root, bucket, f"{session}-baseline-{bucket}", lf_session, ["baseline"])
 
-    base_train, base_gate = both(baseline)
-    best = {"submit": 0, "commit": repo.head(), "train": base_train, "gate": base_gate}
-    repo.point(f"best/{session}", best["commit"])
+        base_train, base_gate = both(baseline)
+        for report in (base_train, base_gate):
+            if problem := lost(report):
+                raise RuntimeError(f"baseline unusable: {problem}")
+        base_commit = repo.head()
+        (out_dir / BASELINE).write_text(json.dumps(
+            {"train": base_train["run_id"], "gate": base_gate["run_id"], "commit": base_commit}))
+        repo.point(f"best/{session}", base_commit)
+    best = {"submit": 0, "commit": base_commit, "train": base_train, "gate": base_gate}
     book = book or RecipeBook()
     # the latest scored harness (baseline, then each scored submit): `previous` in a result,
     # and what read_task shows
     latest = {"label": "baseline", "train": base_train}
-    message = first_message(render(base_train, book))
-    (out_dir / "first_message.md").write_text(message)
     submits: list[dict[str, Any]] = []
+    ended: dict[str, str] = {}  # why the session stopped itself, if it did
+    if resume and history_path.exists():
+        for r in map(json.loads, history_path.read_text().splitlines()):
+            submits.append(r)
+            if r["outcome"] in ("new_best", "not_best"):
+                latest.update(label=f"submit {r['submit']}",
+                              train=load_run(runs, r["runs"]["train"], "train"))
+            if r["outcome"] == "new_best":
+                best.update(submit=r["submit"], commit=r["commit"], train=latest["train"],
+                            gate=load_run(runs, r["runs"]["gate"], "gate"))
+    message = first_message(render(base_train, book))
+    progress = out_dir / "progress.md"
 
-    def on_submit(note: str) -> str:
+    def event(text: str) -> None:
+        """A line in progress.md that isn't a submit: a reset, a pause, the end."""
+        with progress.open("a") as f:
+            f.write(f"| | {datetime.now(UTC).strftime('%H:%M')} | {text} | | | |\n")
+
+    if not resume:
+        (out_dir / "first_message.md").write_text(message)
+        bt, bg = metrics(base_train["summary"]), metrics(base_gate["summary"])
+        progress.write_text(f"# Session {session}\n\n{PROGRESS_HEAD}" + progress_line(
+            {"submit": 0, "at": started, "outcome": "baseline", "note": "", "train": bt,
+             "gate_private": bg}))
+    else:
+        event("resumed")
+
+    def on_submit(note: str) -> tuple[str, bool]:
         k = len(submits) + 1
         record: dict[str, Any] = {"submit": k, "note": note, "runs": {},
                                   "at": datetime.now(UTC).isoformat(timespec="seconds"),
@@ -283,7 +421,7 @@ def _session(session: str, max_submits: int, repo: Repo, out_dir: Path, runs: Pa
         if latest["label"] != "baseline":
             columns[f"previous ({latest['label']})"] = metrics(prev["summary"])
 
-        def finish(outcome: str, reasons: Sequence[str] = ()) -> str:
+        def finish(outcome: str, reasons: Sequence[str] = ()) -> tuple[str, bool]:
             record.update(outcome=outcome, reasons=list(reasons))
             if record["changed"]:
                 record["commit"] = repo.commit_all(f"meta {session} submit {k} ({outcome}): "
@@ -294,11 +432,17 @@ def _session(session: str, max_submits: int, repo: Repo, out_dir: Path, runs: Pa
             submits.append(record)
             with history_path.open("a") as f:
                 f.write(json.dumps(record) + "\n")
+            with progress.open("a") as f:
+                f.write(progress_line(record))
             log.info("submit %d: %s %s", k, outcome, "; ".join(reasons))
-            stop = outcome == "new_best" and is_perfect(record["train"])
+            if outcome == "new_best" and is_perfect(record["train"]):
+                ended["reason"] = ("best is perfect on train (success 1, action_efficiency 1, "
+                                   "invalid 0)")
+            elif k - best["submit"] >= PATIENCE:
+                ended["reason"] = f"no new best in the last {PATIENCE} submits"
+            stop = bool(ended)
             if stop:
-                log.info("best is perfect on train (success 1, action_efficiency 1, invalid 0): "
-                         "stopping")
+                log.info("stopping: %s", ended["reason"])
             tasks, against = (), latest["label"]
             if outcome in ("new_best", "not_best"):
                 tasks = task_lines(cand_train, prev)
@@ -316,9 +460,15 @@ def _session(session: str, max_submits: int, repo: Repo, out_dir: Path, runs: Pa
         if problems:
             return finish("rejected_check", problems)
 
+        if (left := credits()) < MIN_CREDITS:
+            raise Pause(f"only ${left:.2f} of OpenRouter credits left (minimum ${MIN_CREDITS})")
         record["harness"] = harness_hash(harness_dir)
         cand_train, cand_gate = both(lambda bucket: evaluate(
-            bucket, f"{session}-submit{k}-{bucket}", lf_session, ["candidate", f"submit{k}"]))
+            repo.root, bucket, f"{session}-submit{k}-{bucket}", lf_session,
+            ["candidate", f"submit{k}"]))
+        for report in (cand_train, cand_gate):
+            if problem := lost(report):
+                raise Pause(problem)
         record["runs"] = {"train": cand_train["run_id"], "gate": cand_gate["run_id"]}
         record["train"] = metrics(cand_train["summary"])
         # gate numbers stay in the record for us; render_result never shows them
@@ -327,15 +477,53 @@ def _session(session: str, max_submits: int, repo: Repo, out_dir: Path, runs: Pa
                                best["train"]["summary"], best["gate"]["summary"])
         return finish("new_best" if decision.passed else "not_best", decision.reasons)
 
-    if is_perfect(metrics(base_train["summary"])):
+    stuck: list[int] = []
+
+    def on_stuck() -> str:
+        """Out of turns: keep what was abandoned as a diff, reset to the last submit."""
+        stuck.append(len(submits))
+        if repo.changed():
+            (out_dir / f"stuck{len(stuck)}.diff").write_text(repo.diff())
+        repo.git("reset", "-q", "--hard", "HEAD")
+        repo.git("clean", "-fdq")
+        event(f"out of turns: reset to submit {len(submits)}")
+        where = (f"the files of your last submit (submit {len(submits)})" if submits
+                 else "the harness as the session started")
+        from meta_agent.agent import Config  # the turn budget lives in the Meta Agent's config
+        return STUCK.format(turns=Config.load().max_turns, where=where)
+
+    def on_turn(messages: list[dict[str, Any]]) -> None:
+        tmp = conversation_path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(messages))
+        tmp.replace(conversation_path)
+
+    remaining = max_submits - len(submits)
+    more: dict[str, Any] = {"on_stuck": on_stuck, "on_turn": on_turn}
+    if resume:
+        conversation = json.loads(conversation_path.read_text())
+        more.update(messages=[*conversation, {"role": "user", "content": RESUMED}],
+                    edited=bool(repo.changed()))
+    if not resume and is_perfect(metrics(base_train["summary"])):
         log.info("baseline is perfect on train: nothing to gain, the Meta Agent isn't started")
         result: Any = SimpleNamespace(status="perfect_baseline", turns=0, error=None)
+    elif remaining <= 0:
+        log.info("session %s has its %d submits already", session, max_submits)
+        result = SimpleNamespace(status="done", turns=0, error=None)
     else:
-        result = meta(message, lf_session, on_submit,
-                      lambda task_id: read_task(latest["train"], task_id, book), max_submits)
+        try:
+            result = meta(repo.root, message, lf_session, on_submit,
+                          lambda task_id: read_task(latest["train"], task_id, book), remaining,
+                          **more)
+        except Pause as e:  # the submit in flight isn't recorded; resuming submits it again
+            log.warning("session %s paused: %s", session, e)
+            event(f"paused: {e}")
+            result = SimpleNamespace(status="paused", turns=None, error=str(e))
     summary = {"session": session, "started": started,
                "finished": datetime.now(UTC).isoformat(timespec="seconds"),
                "meta_status": result.status, "meta_turns": result.turns, "meta_error": result.error,
+               "stop_reason": ended.get("reason"), "resets": len(stuck),
+               "resumable": result.status in ("error", "out_of_turns", "paused")
+               and len(submits) < max_submits,
                "submits": len(submits), "outcomes": [r["outcome"] for r in submits],
                "baseline": {"train": metrics(base_train["summary"]),
                             "gate_private": metrics(base_gate["summary"]),
@@ -344,4 +532,7 @@ def _session(session: str, max_submits: int, repo: Repo, out_dir: Path, runs: Pa
                         "train": metrics(best["train"]["summary"]),
                         "gate_private": metrics(best["gate"]["summary"])}}
     (out_dir / "session.json").write_text(json.dumps(summary, indent=2))
+    if result.status != "paused":
+        event(f"ended: {result.status}" + (f" ({ended['reason']})" if ended else "")
+              + (f" ({result.error})" if result.error else "") + f"; best is submit {best['submit']}")
     return summary

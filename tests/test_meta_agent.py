@@ -67,6 +67,8 @@ class Script:
     def __call__(self, messages, **params):
         self.seen.append(list(messages))
         reply = self.replies.pop(0)
+        if isinstance(reply, SimpleNamespace):  # a whole completion, as given
+            return reply
         if reply == "fail":
             return SimpleNamespace(error_kind="infra", error="502", tool_calls=(), content=None)
         if reply == "length":  # all tokens spent on reasoning: no content, no tool calls
@@ -214,3 +216,47 @@ def test_an_edit_counts_as_a_change_for_submit_and_a_failed_one_does_not(files):
     sub = play(client, files)
     assert sub.status == "done" and sub.notes == ("b",)
     assert files.read_file("prompt.md") == "play better"
+
+
+def test_running_out_of_turns_resets_and_continues_until_resets_run_out(files):
+    # max_turns 4: four turns without a submit -> reset (told so), fresh budget, edits needed again
+    stuck = []
+
+    def on_stuck():
+        stuck.append(len(stuck) + 1)
+        return f"reset {len(stuck)}"
+
+    client = Script(*[[EDIT]] * 4,                                  # stuck once
+                    [call("submit", note="too early")],             # refused: the reset undid the edit
+                    [EDIT, call("submit", note="a")],               # fresh budget: scored
+                    *[[call("list_files")]] * 4,                    # stuck again
+                    *[[call("list_files")]] * 4)                    # and again: no reset left
+    sub = play(client, files, max_submits=3, on_stuck=on_stuck, max_resets=2)
+    assert sub.status == "out_of_turns" and sub.notes == ("a",) and sub.resets == 2
+    assert stuck == [1, 2]
+    told = [m["content"] for m in client.seen[-1] if m["role"] == "user"]
+    assert told[-2:] == ["reset 1", "reset 2"]
+
+
+def test_saved_messages_resume_the_conversation(files):
+    saved = []
+    sub = play(Script([EDIT, call("submit", note="a")], "fail"), files, max_submits=3,
+               on_turn=lambda messages: saved.append([dict(m) for m in messages]))
+    assert sub.status == "error" and len(saved) == 1  # saved after the turn that submitted
+
+    resumed = saved[-1] + [{"role": "user", "content": "resumed"}]
+    client = Script([call("submit", note="b")])
+    sub = play(client, files, max_submits=1, messages=resumed, edited=True)  # submits left
+    assert sub.status == "done" and sub.notes == ("b",)
+    assert client.seen[0][0]["content"] == "SYSTEM" and client.seen[0][-1]["content"] == "resumed"
+    assert [m.get("content") for m in client.seen[0] if m["role"] == "tool"][-1] == "scored"
+
+
+def test_a_prompt_past_max_context_ends_the_session(files):
+    big = SimpleNamespace(error_kind=None, error=None, content=None, finish_reason="tool_calls",
+                          tool_calls=(call("list_files"),), usage={"prompt_tokens": 701})
+    client = Script([EDIT, call("submit", note="a")], big)
+    config = Config(model="m", provider="p", temperature=0, reasoning_effort="high", max_turns=4,
+                    max_context=700)
+    sub = run("digest", client, files, config, lambda note: ("scored", False), 3, prompt="SYSTEM")
+    assert sub.status == "context_full" and sub.notes == ("a",) and "701" in sub.error

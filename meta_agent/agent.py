@@ -7,6 +7,11 @@ the files as they are, until `max_submits` submits. A submit with no successful
 `write_file`/`edit_file`/`delete_file` since the previous one is refused and not counted (s9). Every file tool is confined to the
 harness directory; nothing else on disk can be read or written through them.
 
+When a submit runs out of turns, an injected `on_stuck` can reset the files to the last submit
+and the conversation goes on with a fresh budget (s11 spent its last 50 turns on one broken
+JSON file), at most `max_resets` times. `on_turn` sees the messages after every turn, so the
+runner can save them; passing them back as `messages` resumes the conversation.
+
 This directory is ours, not the Meta Agent's: it can't edit its own prompt, tools or config.
 The model client is injected (the frozen OpenRouter client in real runs), so this module
 doesn't import `frozen/`.
@@ -139,6 +144,7 @@ class Config:
     temperature: float
     reasoning_effort: str
     max_turns: int
+    max_context: int | None = None  # prompt tokens; a call past this ends the session
 
     @classmethod
     def load(cls, path: Path = META_DIR / "config.yaml") -> "Config":
@@ -153,19 +159,24 @@ class Config:
 @dataclass(frozen=True)
 class Session:
     """How the session ended: `done` after `max_submits` submits, `stopped` when `on_submit`
-    asked to stop (nothing left to gain), `out_of_turns` when one submit took more than
-    `max_turns` model calls, `error` when a model call failed."""
+    asked to stop, `out_of_turns` when a submit took more than `max_turns` model calls and no
+    reset was left, `context_full` when a call's prompt passed `max_context` tokens, `error`
+    when a model call failed."""
 
-    status: Literal["done", "stopped", "out_of_turns", "error"]
+    status: Literal["done", "stopped", "out_of_turns", "context_full", "error"]
     notes: tuple[str, ...]  # one per submit, in order
     turns: int  # model calls in the whole session
     error: str | None = None
+    resets: int = 0  # times the turn budget ran out and the files were reset
 
 
 Chat = Callable[..., Any]  # chat(messages, **params) -> Completion (frozen.llm.client)
 Validate = Callable[[], str]  # checks harness/ as it is on disk (frozen.runner.check.validate)
 OnSubmit = Callable[[str], tuple[str, bool]]  # note -> (result the model reads, stop the session)
 ReadTask = Callable[[str], str]  # task id -> its full run (frozen.runner.digest.read_task)
+OnStuck = Callable[[], str]  # reset the files to the last submit -> what the model is told
+OnTurn = Callable[[list[dict[str, Any]]], None]  # the messages after a turn, e.g. to save them
+MAX_RESETS = 2
 
 NOTHING_WRITTEN = ("error: nothing submitted. You haven't changed any file since your last submit "
                    "(no write_file, edit_file or delete_file succeeded). Make your change, "
@@ -202,26 +213,43 @@ def _call_tool(files: FileTools, validate: Validate | None, read_task: ReadTask 
 @observe(name="meta-agent", as_type="agent")
 def run(first_message: str, client: Chat, files: FileTools, config: Config, on_submit: OnSubmit,
         max_submits: int, prompt: str | None = None, validate: Validate | None = None,
-        read_task: ReadTask | None = None) -> Session:
+        read_task: ReadTask | None = None, on_stuck: OnStuck | None = None,
+        max_resets: int = MAX_RESETS, on_turn: OnTurn | None = None,
+        messages: list[dict[str, Any]] | None = None, edited: bool = False) -> Session:
     """Play one session until `max_submits` submits, a submit runs out of turns (`max_turns`
-    model calls since the previous one), or the client fails.
+    model calls since the previous one) with no reset left, or the client fails.
 
-    `on_submit`, `validate` and `read_task` are injected (like the client) so this module
-    doesn't import `frozen/`. An exception from `on_submit` ends the session and propagates."""
-    prompt = prompt if prompt is not None else (META_DIR / "prompt.md").read_text()
-    messages: list[dict[str, Any]] = [{"role": "system", "content": prompt},
-                                      {"role": "user", "content": first_message}]
+    `on_submit`, `validate`, `read_task` and `on_stuck` are injected (like the client) so this
+    module doesn't import `frozen/`. An exception from `on_submit` ends the session and
+    propagates. To resume, pass the saved `messages` (`first_message` and `prompt` are then
+    unused) and `edited` if the files changed since the last submit."""
+    if messages is None:
+        prompt = prompt if prompt is not None else (META_DIR / "prompt.md").read_text()
+        messages = [{"role": "system", "content": prompt},
+                    {"role": "user", "content": first_message}]
     params = config.params()
     notes: list[str] = []
-    turn = since_submit = 0
+    turn = since_submit = resets = 0
     stop = False
-    edited = False  # a write_file or delete_file succeeded since the last submit
-    while since_submit < config.max_turns:
+    # edited: a write_file, edit_file or delete_file succeeded since the last submit
+    while True:
+        if since_submit >= config.max_turns:
+            if on_stuck is None or resets >= max_resets:
+                return Session("out_of_turns", tuple(notes), turn, resets=resets)
+            resets += 1
+            since_submit, edited = 0, False
+            log.info("meta agent out of turns: reset %d/%d", resets, max_resets)
+            messages.append({"role": "user", "content": on_stuck()})
         turn += 1
         since_submit += 1
         completion = client(messages, **params)
         if completion.error_kind is not None:
-            return Session("error", tuple(notes), turn, completion.error)
+            return Session("error", tuple(notes), turn, completion.error, resets)
+        prompt_tokens = (getattr(completion, "usage", None) or {}).get("prompt_tokens") or 0
+        if config.max_context and prompt_tokens > config.max_context:
+            log.info("meta agent context %d tokens > %d: ending", prompt_tokens, config.max_context)
+            return Session("context_full", tuple(notes), turn,
+                           f"prompt {prompt_tokens} tokens > {config.max_context}", resets)
         calls = list(completion.tool_calls)
         if completion.content or calls:  # an empty assistant turn is rejected by some providers
             messages.append({"role": "assistant", "content": completion.content,
@@ -229,6 +257,8 @@ def run(first_message: str, client: Chat, files: FileTools, config: Config, on_s
         if not calls:
             ran_out = completion.finish_reason == "length"
             messages.append({"role": "user", "content": NUDGE_LENGTH if ran_out else NUDGE})
+            if on_turn:
+                on_turn(messages)
             continue
         for call in calls:
             name = call["function"]["name"]
@@ -260,7 +290,14 @@ def run(first_message: str, client: Chat, files: FileTools, config: Config, on_s
                      if result else "")
             messages.append({"role": "tool", "tool_call_id": call["id"], "content": result})
             if name == "submit" and stop:
-                return Session("stopped", tuple(notes), turn)
+                return _end(on_turn, messages, Session("stopped", tuple(notes), turn, resets=resets))
             if len(notes) == max_submits:
-                return Session("done", tuple(notes), turn)
-    return Session("out_of_turns", tuple(notes), turn)
+                return _end(on_turn, messages, Session("done", tuple(notes), turn, resets=resets))
+        if on_turn:
+            on_turn(messages)
+
+
+def _end(on_turn: OnTurn | None, messages: list[dict[str, Any]], session: Session) -> Session:
+    if on_turn:
+        on_turn(messages)
+    return session

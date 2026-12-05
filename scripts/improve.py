@@ -2,10 +2,12 @@
 
     uv run python scripts/improve.py                        # 1 submit, session named by UTC time
     uv run python scripts/improve.py --session s8 -n 3      # up to 3 submits
+    uv run python scripts/improve.py --session s8 -n 3 --resume   # carry on after it stopped early
 
-Needs a clean working tree and a new session name. Every submit is committed on
-`meta/<session>`; `best/<session>` points at the best. History, diffs, the first message and
-the session summary: runs/meta/<session>/.
+Needs a clean working tree and a new session name (or --resume). The session runs in its own
+worktree beside the repo, so the main checkout stays free. Every submit is committed on
+`meta/<session>`; `best/<session>` points at the best. History, diffs, the first message, the
+saved conversation and the session summary: runs/meta/<session>/.
 """
 
 import argparse
@@ -31,7 +33,9 @@ def main() -> None:
     parser.add_argument("--session", default=datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ"))
     parser.add_argument("--base", default="main", help="branch the session starts from")
     parser.add_argument("-n", "--submits", type=int, default=1,
-                        help="submits in the conversation; it ends after the last one is scored")
+                        help="submits in the session (with --resume: in total, counting earlier ones)")
+    parser.add_argument("--resume", action="store_true",
+                        help="continue a session that ended early (error, crash, out of turns)")
     args = parser.parse_args()
 
     load_dotenv(ROOT / ".env")
@@ -40,7 +44,7 @@ def main() -> None:
         logging.getLogger(name).setLevel(logging.INFO)
 
     try:
-        summary = improve_session(args.session, args.submits, base=args.base)
+        summary = improve_session(args.session, args.submits, base=args.base, resume=args.resume)
     finally:
         get_client().flush()
     log.info("\n%s", json.dumps(summary, indent=2))

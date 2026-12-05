@@ -9,7 +9,9 @@ import pytest
 from frozen.data.recipes import RecipeBook
 from frozen.runner.episode import TASK_RUNNER_MODEL, TASK_RUNNER_PROVIDER
 from frozen.runner.eval import harness_hash
-from frozen.runner.improve import Repo, find_run, improve_session, meta_default
+from frozen.runner.improve import (PATIENCE, Repo, eval_subprocess, find_run, improve_session, lost,
+                                   meta_default,
+                                   worktree_dir)
 
 
 def summary(success=0.5, eff=0.70, invalid=6.0):
@@ -46,26 +48,33 @@ class Evals:
     """Fake evaluator: scores by what prompt.md says. `scores[text] = (train, gate)`; anything
     not listed scores as the baseline."""
 
-    def __init__(self, root, scores=None):
-        self.root, self.scores, self.calls = root, scores or {}, []
+    def __init__(self, scores=None, runs=None):
+        """`runs`: also write each report there, as the real eval does."""
+        self.scores, self.calls, self.roots, self.runs = scores or {}, [], set(), runs
 
-    def __call__(self, bucket, run_id, session, tags):
+    def __call__(self, root, bucket, run_id, session, tags):
         self.calls.append((bucket, run_id, tuple(tags)))
-        text = (self.root / "harness/prompt.md").read_text()
+        self.roots.add(root)
+        text = (root / "harness/prompt.md").read_text()
         train, gate, *results = self.scores.get(text, (summary(), summary()))
-        return {"run_id": run_id, "bucket": bucket, "model": "m", "summary":
-                train if bucket == "train" else gate, "results": results[0] if results else []}
+        report = {"run_id": run_id, "bucket": bucket, "model": "m", "summary":
+                  train if bucket == "train" else gate, "results": results[0] if results else []}
+        if self.runs:
+            (self.runs / run_id).mkdir(parents=True, exist_ok=True)
+            (self.runs / run_id / f"{bucket}.json").write_text(json.dumps(report))
+        return report
 
 
 class Meta:
     """Scripted Meta Agent: each step writes files (or nothing), then submits. Keeps what
     `submit` returned, as the model would read it."""
 
-    def __init__(self, root, *steps):
-        self.root, self.steps, self.results = root, steps, []
+    def __init__(self, *steps):
+        self.steps, self.results = steps, []
 
-    def __call__(self, message, session, on_submit, read_task, max_submits):
-        self.message, self.session, self.read_task = message, session, read_task
+    def __call__(self, root, message, session, on_submit, read_task, max_submits, **more):
+        self.root, self.message, self.session, self.read_task = root, message, session, read_task
+        self.more = more
         for i, files in enumerate(self.steps[:max_submits]):
             for path, text in files.items():
                 (self.root / "harness" / path).parent.mkdir(parents=True, exist_ok=True)
@@ -81,15 +90,17 @@ def loads_ok(root):
     return []
 
 
-def session(repo, evals, meta, book, n=3, name="s1", load_check=loads_ok):
+def session(repo, evals, meta, book, n=3, name="s1", load_check=loads_ok, resume=False,
+            credits=lambda: 30.0):
     return improve_session(name, n, root=repo, runs=repo / "runs", evaluate=evals,
-                           load_check=load_check, meta=meta, book=book)
+                           load_check=load_check, meta=meta, book=book, resume=resume,
+                           credits=credits)
 
 
 def test_submits_build_on_each_other_and_best_tracks_the_strongest(repo, book):
-    evals = Evals(repo, {"v1": (summary(success=0.6, eff=0.5), summary()),
+    evals = Evals({"v1": (summary(success=0.6, eff=0.5), summary()),
                          "v2": (summary(success=0.5, eff=0.9), summary())})
-    meta = Meta(repo, {"prompt.md": "v1"}, {"prompt.md": "v2", "lessons.md": "fuel"}, {})
+    meta = Meta({"prompt.md": "v1"}, {"prompt.md": "v2", "lessons.md": "fuel"}, {})
     out = session(repo, evals, meta, book)
 
     assert out["outcomes"] == ["new_best", "not_best", "no_change"]
@@ -104,6 +115,10 @@ def test_submits_build_on_each_other_and_best_tracks_the_strongest(repo, book):
     r = Repo(repo)
     assert r.branch() == "main" and r.changed() == []
     assert (repo / "harness/prompt.md").read_text() == "play"  # main keeps the bare harness
+    # everything ran in the session's worktree, which is gone afterwards; main was never switched
+    work = worktree_dir(repo, "s1")
+    assert evals.roots == {work} and meta.root == work and not work.exists()
+    assert "s1" not in r.git("worktree", "list")
     # nothing reverted: the session branch ends with submit 2's files, best points at submit 1
     assert r.git("show", "meta/s1:harness/prompt.md") == "v2"
     assert r.git("show", "meta/s1:harness/lessons.md") == "fuel"
@@ -127,9 +142,9 @@ def task(success, eff, invalid):
 
 def test_results_compare_with_baseline_and_previous_and_read_task_follows(repo, book):
     # the baseline has no task results here (the digest of it would need full reports)
-    evals = Evals(repo, {"v1": (summary(success=0.6), summary(), task(True, 0.5, 2)),
+    evals = Evals({"v1": (summary(success=0.6), summary(), task(True, 0.5, 2)),
                          "v2": (summary(success=0.55), summary(), task(True, 0.8, 2))})
-    meta = Meta(repo, {"prompt.md": "v1"}, {"prompt.md": "v2"})
+    meta = Meta({"prompt.md": "v1"}, {"prompt.md": "v2"})
     session(repo, evals, meta, book)
     first, second = ([" ".join(line.split()) for line in r.splitlines()] for r in meta.results)
     assert first[2] == "training baseline this" and "per task, against baseline:" in first
@@ -143,8 +158,8 @@ def test_results_compare_with_baseline_and_previous_and_read_task_follows(repo, 
 
 
 def test_a_failed_check_is_not_scored_but_the_files_stay(repo, book):
-    evals = Evals(repo)
-    meta = Meta(repo, {"tools.py": "import frozen.sim.sim\n"})
+    evals = Evals()
+    meta = Meta({"tools.py": "import frozen.sim.sim\n"})
     out = session(repo, evals, meta, book, n=1)
     assert out["outcomes"] == ["rejected_check"]
     assert meta.results[0].splitlines() == [
@@ -155,15 +170,15 @@ def test_a_failed_check_is_not_scored_but_the_files_stay(repo, book):
 
 
 def test_a_harness_that_does_not_load_fails_the_check(repo, book):
-    meta = Meta(repo, {"prompt.md": "x"})
-    out = session(repo, Evals(repo), meta, book, n=1,
+    meta = Meta({"prompt.md": "x"})
+    out = session(repo, Evals(), meta, book, n=1,
                   load_check=lambda root: ["the harness does not load: boom"])
     assert out["outcomes"] == ["rejected_check"] and "boom" in meta.results[0]
 
 
 def test_worse_held_back_blocks_best_and_hides_the_numbers(repo, book):
-    evals = Evals(repo, {"overfit": (summary(success=0.9), summary(success=0.123))})
-    meta = Meta(repo, {"prompt.md": "overfit"})
+    evals = Evals({"overfit": (summary(success=0.9), summary(success=0.123))})
+    meta = Meta({"prompt.md": "overfit"})
     out = session(repo, evals, meta, book, n=1)
     assert out["outcomes"] == ["not_best"] and out["best"]["submit"] == 0
     # not even a hint that held-back blocked it
@@ -173,17 +188,17 @@ def test_worse_held_back_blocks_best_and_hides_the_numbers(repo, book):
 
 def test_a_perfect_best_ends_the_session(repo, book):
     perfect = summary(success=1.0, eff=1.0, invalid=0)
-    evals = Evals(repo, {"v1": (summary(success=1.0, eff=0.9, invalid=0), summary()),
+    evals = Evals({"v1": (summary(success=1.0, eff=0.9, invalid=0), summary()),
                          "v2": (perfect, summary())})
-    meta = Meta(repo, {"prompt.md": "v1"}, {"prompt.md": "v2"}, {"prompt.md": "v3"})
+    meta = Meta({"prompt.md": "v1"}, {"prompt.md": "v2"}, {"prompt.md": "v3"})
     out = session(repo, evals, meta, book)
     assert out["outcomes"] == ["new_best", "new_best"] and out["meta_status"] == "stopped"
 
 
 def test_a_perfect_baseline_never_starts_the_meta_agent(repo, book):
     perfect = summary(success=1.0, eff=1.0, invalid=0)
-    meta = Meta(repo, {"prompt.md": "v1"})
-    out = session(repo, Evals(repo, {"play": (perfect, summary())}), meta, book)
+    meta = Meta({"prompt.md": "v1"})
+    out = session(repo, Evals({"play": (perfect, summary())}), meta, book)
     assert out["meta_status"] == "perfect_baseline" and meta.results == []
 
 
@@ -196,16 +211,16 @@ def test_cached_baselines_are_reused(repo, book):
                                     "harness_hash": version,
                                     "model": TASK_RUNNER_MODEL, "provider": TASK_RUNNER_PROVIDER,
                                     "summary": summary(), "results": []}))
-    evals = Evals(repo)
-    out = session(repo, evals, Meta(repo), book)
+    evals = Evals()
+    out = session(repo, evals, Meta(), book)
     assert evals.calls == [] and out["baseline"]["runs"] == ["cached-train", "cached-gate"]
 
 
 def test_unsubmitted_edits_at_the_end_are_committed_on_the_session_branch(repo, book):
-    def meta(message, session, on_submit, read_task, max_submits):
-        (repo / "harness/prompt.md").write_text("half done")
+    def meta(root, message, session, on_submit, read_task, max_submits, **more):
+        (root / "harness/prompt.md").write_text("half done")
         return SimpleNamespace(status="out_of_turns", turns=50, error=None)
-    out = session(repo, Evals(repo), meta, book)
+    out = session(repo, Evals(), meta, book)
     assert out["submits"] == 0 and out["meta_status"] == "out_of_turns"
     r = Repo(repo)
     assert r.branch() == "main" and r.changed() == []
@@ -213,12 +228,12 @@ def test_unsubmitted_edits_at_the_end_are_committed_on_the_session_branch(repo, 
 
 
 def test_dirty_tree_and_reused_session_names_are_refused(repo, book):
-    session(repo, Evals(repo), Meta(repo), book)
+    session(repo, Evals(), Meta(), book)
     with pytest.raises(RuntimeError, match="exists already"):
-        session(repo, Evals(repo), Meta(repo), book)
+        session(repo, Evals(), Meta(), book)
     (repo / "notes.txt").write_text("wip")
     with pytest.raises(RuntimeError, match="not clean"):
-        session(repo, Evals(repo), Meta(repo), book, name="s2")
+        session(repo, Evals(), Meta(), book, name="s2")
 
 
 def test_meta_default_wires_the_real_agent(repo):
@@ -238,8 +253,8 @@ def test_meta_default_wires_the_real_agent(repo):
                                    tool_calls=tuple(replies.pop(0)))
 
     seen = []
-    result = meta_default("digest", "meta-t", lambda note: (seen.append(note) or "scored", False), lambda task: "", 1,
-                          root=repo, client=Client())
+    result = meta_default(repo, "digest", "meta-t", lambda note: (seen.append(note) or "scored", False),
+                          lambda task: "", 1, client=Client())
     assert result.status == "done" and seen == ["sharper"]
     assert (repo / "harness/prompt.md").read_text() == "v1"
 
@@ -255,3 +270,140 @@ def test_find_run_matches_harness_content_model_and_provider(tmp_path):
     assert find_run("train", "h1", tmp_path, q, "alibaba")["run_id"] == "a"
     assert find_run("train", "h1", tmp_path, q, "together")["run_id"] == "d"
     assert find_run("train", "h3", tmp_path) is None
+
+
+def test_eval_subprocess_runs_the_worktrees_script_and_reports_to_the_main_runs(tmp_path):
+    """The real subprocess call, with a stand-in for scripts/eval.py: it must run the work root's
+    copy (so it imports that harness) and write where `runs` says, not inside the worktree."""
+    work, runs = tmp_path / "work", tmp_path / "main-runs"
+    (work / "scripts").mkdir(parents=True)
+    (work / "scripts" / "eval.py").write_text(
+        "import json, os, pathlib, sys\n"
+        "a = sys.argv[1:]\n"
+        "out = pathlib.Path(a[a.index('--runs') + 1]) / a[a.index('--run-id') + 1]\n"
+        "out.mkdir(parents=True)\n"
+        "(out / (a[0] + '.json')).write_text(json.dumps({'cwd': os.getcwd(), 'args': a}))\n")
+    report = eval_subprocess(work, "train", "s1-submit1-train", "meta-s1", ["candidate"], runs=runs)
+    assert report["cwd"] == str(work)
+    assert report["args"][:3] == ["train", "--run-id", "s1-submit1-train"]
+    assert ["--tag", "candidate"] == report["args"][-2:]
+    assert not (work / "runs").exists()
+
+
+def test_out_of_turns_resets_to_the_last_submit_and_keeps_the_abandoned_diff(repo, book):
+    told = []
+
+    def meta(root, message, session, on_submit, read_task, max_submits, on_stuck, **more):
+        (root / "harness/prompt.md").write_text("v1")
+        on_submit("note 1")
+        (root / "harness/prompt.md").write_text("broken")
+        (root / "harness/gen.py").write_text("scratch")
+        told.append(on_stuck())  # the turn budget ran out
+        told.append((root / "harness/prompt.md").read_text())
+        told.append((root / "harness/gen.py").exists())
+        return SimpleNamespace(status="out_of_turns", turns=100, error=None)
+
+    out = session(repo, Evals(), meta, book)
+    assert "reset to the files of your last submit (submit 1)" in told[0]
+    assert told[1:] == ["v1", False]
+    assert out["resets"] == 1 and out["resumable"]
+    stuck = (repo / "runs/meta/s1/stuck1.diff").read_text()
+    assert "+broken" in stuck and "+scratch" in stuck
+
+
+class Crashing(Meta):
+    """Submits like Meta, saving the conversation each turn, then the run dies."""
+
+    def __call__(self, root, message, session, on_submit, read_task, max_submits, **more):
+        for i, files in enumerate(self.steps):
+            for path, text in files.items():
+                (root / "harness" / path).write_text(text)
+            on_submit(f"note {i + 1}")
+            more["on_turn"]([{"role": "user", "content": message}, {"role": "tool", "content": f"result {i + 1}"}])
+        (root / "harness/prompt.md").write_text("half done")
+        raise RuntimeError("HTTP 402: out of credits")
+
+
+def test_a_crashed_session_resumes_where_it_stopped(repo, book):
+    evals = Evals({"v1": (summary(success=0.6), summary())}, runs=repo / "runs")
+    with pytest.raises(RuntimeError, match="402"):
+        session(repo, evals, Crashing({"prompt.md": "v1"}), book)
+    assert not worktree_dir(repo, "s1").exists()  # cleaned up even though it crashed
+
+    meta = Meta({"prompt.md": "v2"})
+    out = session(repo, evals, meta, book, n=3, resume=True)
+    # the conversation continues: saved messages + a note, the unsubmitted edit is back in the tree
+    assert meta.more["messages"][-2]["content"] == "result 1"
+    assert "resumes here" in meta.more["messages"][-1]["content"]
+    assert meta.more["edited"] is True
+    assert out["submits"] == 2 and out["outcomes"] == ["new_best", "not_best"]
+    assert out["best"]["submit"] == 1  # best found before the crash still counts
+    assert [c[1] for c in evals.calls][-2:] in (["s1-submit2-train", "s1-submit2-gate"],
+                                                ["s1-submit2-gate", "s1-submit2-train"])
+    assert [c[2][0] for c in evals.calls].count("baseline") == 2  # no new baseline on resume
+    log = Repo(repo).git("log", "--format=%s", "main..meta/s1").splitlines()
+    assert log[0].startswith("meta s1 submit 2") and not any("unsubmitted" in m for m in log)
+
+
+def test_resume_needs_a_saved_session(repo, book):
+    with pytest.raises(RuntimeError, match="can't be resumed"):
+        session(repo, Evals(), Meta(), book, resume=True)
+
+
+def test_lost_names_an_eval_with_too_many_tasks_gone():
+    def report(excluded, crashed, tasks=30):
+        return {"run_id": "r", "summary": {"tasks": tasks, "excluded": excluded,
+                                           "crashed": crashed, "statuses": {}}}
+    assert lost(report(5, 2)) is None  # 7/30 is under a quarter
+    assert "8 of 30" in lost(report(6, 2))
+    assert lost(report(0, 0, tasks=0)) is None
+
+
+def test_no_new_best_in_patience_submits_ends_the_session(repo, book):
+    evals = Evals({"v1": (summary(success=0.6), summary())})
+    steps = [{"prompt.md": "v1"}] + [{"prompt.md": f"meh{i}"} for i in range(PATIENCE + 2)]
+    out = session(repo, evals, Meta(*steps), book, n=len(steps))
+    assert out["submits"] == 1 + PATIENCE and out["meta_status"] == "stopped"
+    assert out["stop_reason"] == f"no new best in the last {PATIENCE} submits"
+    assert not out["resumable"]
+
+
+def test_low_credits_pause_before_the_eval_and_the_session_resumes(repo, book):
+    left = iter([30.0, 30.0, 2.0])  # start, submit 1, submit 2
+    evals = Evals({"v1": (summary(success=0.6), summary())}, runs=repo / "runs")
+
+    class Saving(Meta):
+        def __call__(self, root, message, session, on_submit, read_task, max_submits, **more):
+            more["on_turn"]([{"role": "user", "content": message}])
+            return super().__call__(root, message, session, on_submit, read_task, max_submits, **more)
+
+    out = session(repo, evals, Saving({"prompt.md": "v1"}, {"prompt.md": "v2"}), book,
+                  credits=lambda: next(left))
+    assert out["meta_status"] == "paused" and "$2.00" in out["meta_error"] and out["resumable"]
+    assert out["submits"] == 1 and len(evals.calls) == 4  # submit 2 was never played
+
+    meta = Meta({})  # nothing new to write: submit 2's files come back from the pause
+    out = session(repo, evals, meta, book, resume=True)
+    assert meta.more["edited"] is True
+    with pytest.raises(RuntimeError, match="credits"):
+        session(repo, evals, Meta(), book, name="s2", credits=lambda: 4.99)
+
+
+def test_an_eval_that_lost_most_tasks_pauses_the_session(repo, book):
+    broken = dict(summary(), tasks=30, excluded=20, statuses={"infra_error": 20})
+    evals = Evals({"v1": (broken, summary())})
+    out = session(repo, evals, Meta({"prompt.md": "v1"}), book)
+    assert out["meta_status"] == "paused" and "20 of 30" in out["meta_error"]
+    assert out["submits"] == 0
+
+
+def test_progress_has_one_line_per_submit_with_held_back_numbers(repo, book):
+    evals = Evals({"v1": (summary(success=0.6, eff=0.5, invalid=3), summary(success=0.55))})
+    session(repo, evals, Meta({"prompt.md": "v1"}, {}), book)
+    lines = (repo / "runs/meta/s1/progress.md").read_text().splitlines()
+    rows = [line for line in lines if line.startswith("| ") and not line.startswith(("| submit", "| ---"))]
+    assert rows[0].startswith("| 0 |") and "baseline" in rows[0]
+    assert rows[1].startswith("| 1 |") and "| new_best | 0.6 / 0.5 / 3 | 0.55 / 0.7 / 6.0 |" in rows[1]
+    assert "| note 1 |" in rows[1]
+    assert rows[2].startswith("| 2 |") and "no_change" in rows[2]
+    assert "ended: done" in rows[-1] and "best is submit 1" in rows[-1]
