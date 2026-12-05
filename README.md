@@ -32,7 +32,7 @@ What we've seen the Meta Agent do:
 
 **Speed:** an iteration took 7–19 min (6 iterations ≈ 80 min). Running every task at once, and train and held-back evals together, cut both evals to ~3 min.
 
-## All sessions (s1–s10)
+## All sessions (s1–s11)
 
 Until s9 the Task Runner and the Meta Agent used the same model. s1–s4 used qwen3.7-flash (Alibaba). s5–s9 used **lfm-3-1.7b (Liquid)** for both, a much smaller model picked to see whether a dumber model can still improve itself. From s8 a session is one conversation (rows are submits, not iterations), and the result is judged against the session's best. Every session starts from `main`'s bare harness. Metrics are success / action efficiency / invalid actions per task. Held-back numbers exist only for iterations that passed train.
 
@@ -70,6 +70,9 @@ Until s9 the Task Runner and the Meta Agent used the same model. s1–s4 used qw
 | s10 | Meta Agent **qwen** · 0.6 · Task Runner lfm, as s8 | 1 | code: parse `get_recipe` output into a structured summary; prompt: plan backwards, fuel, tiers | **new best** | 0.655 / 0.498 / 33.8 | 0.444 / 0.380 / 40.7 |
 | | | 2 | code: when a recipe needs planks and logs are held, tell it which lookup turns logs into planks | **new best** | **0.867 / 0.756 / 9.2** | **0.842 / 0.666 / 14.5** |
 | | | 3 | code: more hints (iron, coal); one is wrong (`raw_iron` without a pickaxe) | not best (2 tasks lost to rate limits) | 0.857 / 0.759 / 7.8 | 0.889 / 0.687 / 14.1 |
+| s11 | qwen · 0.6 · lfm Task Runner, best verdict hidden, `edit_file` | 1 | prompt rewrite: build the full dependency tree with `get_recipe` before acting | **new best** | 0.655 / 0.786 / 8.2 | 0.684 / 0.683 / 9.9 |
+| | | 2 | code + tool: `check_recipe` to verify ingredients before `craft` | not best | 0.567 / 0.768 / 14.1 | 0.632 / 0.677 / 17.5 |
+| | | – | broke `tools.json` and rewrote it ~20 times without fixing it; ran out of turns (submits 3–5 never happened) | Meta Agent out of turns | – | – |
 
 What changed with lfm:
 
@@ -94,6 +97,12 @@ What a qwen Meta Agent did with an lfm Task Runner (s10):
 - **Some of its hints are wrong or item-specific** (iron, coal). That's for it to discover, and held-back still went up.
 - **Infra noise matters:** submit 3 lost 2 tasks to rate limits and missed the best by one rate point, while improving everything else.
 - From s11 it no longer sees whether a submit became the best (that's our bookkeeping, and could leak held-back results), and it can edit part of a file instead of rewriting it.
+
+What s11 showed (best verdict hidden, `edit_file`):
+
+- **It still built on its results without seeing the verdict.** Its first change, a prompt rewrite, took training success from 0.27 to 0.66 and held-back from 0.16 to 0.68, with the best efficiency and fewest invalid actions of any lfm run so far. Its second change was code: a new tool.
+- **Then it got stuck on a JSON typo.** It rewrote `tools.json` as one long line with a missing `}`, then wrote the same broken file about 20 times, barely thinking and rarely running `validate()`, until it ran out of turns. One broken file cost three of its five submits.
+- **Its context grows by about 20–35k tokens per submit** (107k at the start, 165k after two submits).
 
 ## Next steps
 
