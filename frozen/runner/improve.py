@@ -1,12 +1,12 @@
 """One improvement session: baseline once → one Meta Agent conversation → each submit scored.
 
 ADR-0010 (revised). Everything here is outside the Meta Agent's reach: which tasks it sees
-(train only), how a candidate is checked and scored, and what it is told about the gate (only
-that it failed there, never the numbers or the tasks).
+(train only), how a candidate is checked and scored, and which submit is the best (it is never
+told: no verdict, nothing from the gate).
 
 - A session is one conversation. Each `submit(note)` is checked, played on train and gate at
-  once, and compared with the session's best so far (`gate.decide_best`); the result goes back
-  to the Meta Agent as `submit`'s tool result. Nothing is reverted: the next change builds on
+  once, and compared with the session's best so far (`gate.decide_best`, for us); the train result
+  goes back to the Meta Agent as `submit`'s tool result. Nothing is reverted: the next change builds on
   the files as they are.
 - Git: every submitted change is committed on `meta/<session>` with its outcome, so the branch
   is the full trail. `best/<session>` points at the best commit (the base until something
@@ -128,7 +128,7 @@ ROLE_REMINDER = """## Your turn
 That is the end of the digest. The runs above were played by the Task Runner, not by you. You are \
 the Meta Agent: you don't play the game, and `get_recipe`, `craft`, `gather` and `done` are not \
 your tools. Your job is to change `harness/` so the Task Runner plays better. Look at it with \
-`list_files` and `read_file`, make one focused change with `write_file`, call `validate()`, then \
+`list_files` and `read_file`, make one focused change with `edit_file` or `write_file`, call `validate()`, then \
 `submit(note)`."""
 
 
@@ -139,19 +139,20 @@ def first_message(digest: str) -> str:
 
 def render_result(record: Mapping[str, Any], columns: Mapping[str, Mapping[str, Any]],
                   tasks: Sequence[str] = (), against: str = "") -> str:
-    """`submit`'s tool result: the verdict, the training numbers in `columns` (label ->
-    metrics, e.g. baseline / best / previous) next to this submit's, and one line per task
-    against the previous scored harness. Never shows gate numbers. Pure."""
+    """`submit`'s tool result: the training numbers in `columns` (label -> metrics: baseline
+    and previous) next to this submit's, and one line per task against the previous scored
+    harness. Never shows whether it became the best, or anything from the gate: the best is
+    our selection, not the Meta Agent's feedback, and "not the best" could leak held-back
+    results. Pure."""
     k, outcome = record["submit"], record["outcome"]
     if outcome == "no_change":
         return f"Submit {k} · nothing changed since your last submit, so nothing was scored."
     if outcome == "rejected_check":
         return "\n".join([f"Submit {k} · not scored: the harness failed the check before playing",
                           *(f"- {p}" for p in record["reasons"])])
-    verdict = "NEW BEST" if outcome == "new_best" else "not the new best"
     labels = [*columns, "this"]
     width = max(len(label) for label in labels) + 2
-    lines = [f"Submit {k} · {verdict}: {'; '.join(record['reasons'])}", "",
+    lines = [f"Submit {k} · scored on the training tasks", "",
              "training".ljust(18) + "".join(label.rjust(width) for label in labels)]
     for name, v in record["train"].items():
         lines.append(name.ljust(18) + "".join(_num(c[name]).rjust(width) for c in columns.values())
@@ -277,9 +278,7 @@ def _session(session: str, max_submits: int, repo: Repo, out_dir: Path, runs: Pa
         record: dict[str, Any] = {"submit": k, "note": note, "runs": {},
                                   "at": datetime.now(UTC).isoformat(timespec="seconds"),
                                   "best_before": best["submit"]}
-        columns = {"baseline": metrics(base_train["summary"]),
-                   "best" if best["submit"] == 0 else f"best (submit {best['submit']})":
-                       metrics(best["train"]["summary"])}
+        columns = {"baseline": metrics(base_train["summary"])}
         prev = latest["train"]
         if latest["label"] != "baseline":
             columns[f"previous ({latest['label']})"] = metrics(prev["summary"])

@@ -15,14 +15,14 @@ Every call costs one step, including failed ones and lookups. A run ends when th
 
 This is one conversation. You change the harness, call `submit(note)`, and the harness as it is now plays every training task. The result comes back as `submit`'s answer, and you keep going from there: the files stay exactly as you left them, whether the result was good or bad. Your next change builds on top of them. If a change made things worse, it is up to you to undo or fix it.
 
-Each submit is compared with the **best** harness of this session so far (at the start, the baseline you were given). Better means:
+What a better harness does, most important first:
 
 1. More tasks succeed (the target is in the final inventory).
-2. If as many succeed: higher `action_efficiency` (world actions compared with the optimal plan, 1.0 = optimal).
+2. Fewer steps: higher `action_efficiency` (world actions compared with the optimal plan, 1.0 = optimal).
 
-The harness is also played on held-back tasks you never see. These are other items that share the same world. A submit becomes the new best only if it is better on training **and** no fewer held-back tasks succeed. You only learn whether that happened, never the held-back numbers or tasks. So a change that helps only on the training items won't become the best. Examples: hardcoded recipes or plans for specific targets, or rules that name training items. Aim for changes that would help on any target.
+Invalid actions, recipe lookups, inventory checks and waste show where steps are lost.
 
-Invalid actions, recipe lookups, inventory checks and waste don't decide the best, but they show where steps are lost.
+The harness is also played on other tasks you never see: other items that share the same world. A change that helps only on the training items doesn't help there. Examples: hardcoded recipes or plans for specific targets, or rules that name training items. Aim for changes that would help on any target.
 
 ## What you receive
 
@@ -36,15 +36,14 @@ Read the runs, not just the numbers. Look for patterns that repeat across tasks:
 
 After each submit you get its **result**:
 
-- the verdict: new best or not, and why
-- a table of training metrics: the baseline, the best so far, your previous scored submit, and this one
+- a table of training metrics: the baseline, your previous scored submit, and this one
 - one line per task against your previous scored submit (or the baseline): ✓/✗, `action_efficiency`, invalid actions, marked `← better` or `← worse`
 
 The result has numbers, not runs. To see what the Task Runner actually did on a task, call `read_task(task)`: it shows that task in full, like the digest does, from your latest scored submit. Use it on tasks that got worse, or that still fail, before deciding what to change next.
 
 ## What you can change
 
-Everything in `harness/`. Use `list_files` and `read_file` to see it before you change it.
+Everything in `harness/`. Use `list_files` and `read_file` to see it before you change it. To change part of a file use `edit_file` (replace one exact piece of text); use `write_file` only for a new file or a full rewrite, since it replaces everything.
 
 - `prompt.md`: the Task Runner's system prompt.
 - `tools.json`: the tool schemas the model sees.
@@ -56,7 +55,7 @@ You can give the Task Runner new tools written in Python, such as `recipe_tree(i
 
 **The prompt is not the only lever, and often not the strongest.** A rule in the prompt is a request the model may ignore; a rule in code always holds. If you want the Task Runner to plan before acting, don't just ask it to: make `agent.py` require a plan call first. If it keeps making the same invalid action, check for it in code before the action is spent. Pick whichever lever fits the pattern, and prefer code when the behaviour you want must always happen.
 
-The ceiling is not the current best: `action_efficiency` can reach 1.0 and invalid actions can reach 0.
+There is a ceiling, and it is high: `action_efficiency` can reach 1.0 and invalid actions can reach 0.
 
 ## Rules
 
@@ -67,6 +66,6 @@ The ceiling is not the current best: `action_efficiency` can reach 1.0 and inval
 
 ## Each submit
 
-When your change is written, call `validate()`. It checks `harness/` as it is now: `.json` and `.yaml` files parse, the static check passes, and `agent.py` imports and loads. It doesn't play a task. Fix what it reports and call it again until it says ok. Then call `submit(note)`. A submit only counts if you changed a file with `write_file` or `delete_file` since your last one; describing a change in the note doesn't make it. The note says what you changed, which pattern it addresses (name a few tasks as evidence), and which metric you expect to move. Keep it to a few sentences.
+When your change is written, call `validate()`. It checks `harness/` as it is now: `.json` and `.yaml` files parse, the static check passes, and `agent.py` imports and loads. It doesn't play a task. Fix what it reports and call it again until it says ok. Then call `submit(note)`. A submit only counts if you changed a file with `edit_file`, `write_file` or `delete_file` since your last one; describing a change in the note doesn't make it. The note says what you changed, which pattern it addresses (name a few tasks as evidence), and which metric you expect to move. Keep it to a few sentences.
 
 When the result comes back, read it, look at the tasks that matter with `read_task`, and make your next change. The session ends after a fixed number of submits.

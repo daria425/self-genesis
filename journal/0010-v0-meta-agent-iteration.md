@@ -75,3 +75,8 @@ Other changes that come with this: the runner pins the Task Runner's model (ADR-
 - Langfuse: one session `meta-<session>`; evals tagged `baseline` / `candidate`, `submit<k>`.
 
 **Deferred:** memory or compaction when the conversation outgrows the context (~114k first message + a few k per result), resume after a crash, collapsing repeated actions in the digest, K candidates.
+
+## Revision 2026-12-05: no verdict for the Meta Agent; `edit_file`
+
+- **The best is ours, not the Meta Agent's feedback.** A result no longer says `NEW BEST` / `not the new best` or shows a best column; it shows train metrics for baseline / previous scored submit / this, and the per-task lines. The prompt says what a better harness does (success first, then efficiency) and that other unseen tasks exist, not how the best is picked. Why (Daria): knowing the rule invites optimising for our selection rather than the task, and "not the best" could mean held-back success dropped, a bit of held-back information. `gate.decide_best`, `best/<session>` and the history are unchanged.
+- **`edit_file(path, old, new)`**: replaces one exact piece of text (`old` must occur once). In s10 qwen rewrote the 7 KB `agent.py` 11 times between two submits with `write_file`; in s9 a full rewrite of `prompt.md` dropped the action list. An edit counts as a change for `submit`, like `write_file` and `delete_file`.

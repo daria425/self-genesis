@@ -189,3 +189,28 @@ def test_refused_submits_do_not_reset_the_turn_budget(files):
     client = Script(*[[call("submit", note="empty")]] * 4)
     sub = play(client, files, max_submits=1)
     assert sub.status == "out_of_turns" and sub.notes == () and sub.turns == 4
+
+
+def test_edit_file_replaces_exactly_one_occurrence(files):
+    files.write_file("prompt.md", "gather logs\ncraft planks\ncraft planks\n")
+    with pytest.raises(ValueError, match="found 2 times.*more of the text"):
+        files.edit_file("prompt.md", "craft planks", "craft sticks")
+    with pytest.raises(ValueError, match="found 0 times"):
+        files.edit_file("prompt.md", "smelt", "x")
+    with pytest.raises(ValueError, match="old is empty"):
+        files.edit_file("prompt.md", "", "x")
+    assert files.edit_file("prompt.md", "logs\ncraft planks\ncraft", "logs\ncraft planks\nskip") \
+        == "edited prompt.md (37 chars)"
+    assert files.read_file("prompt.md") == "gather logs\ncraft planks\nskip planks\n"
+    with pytest.raises(PathError):
+        files.edit_file("../secret.txt", "gate", "x")
+
+
+def test_an_edit_counts_as_a_change_for_submit_and_a_failed_one_does_not(files):
+    client = Script([call("edit_file", path="prompt.md", old="nope", new="x"),
+                     call("submit", note="a")],
+                    [call("edit_file", path="prompt.md", old="well", new="better"),
+                     call("submit", note="b")])
+    sub = play(client, files)
+    assert sub.status == "done" and sub.notes == ("b",)
+    assert files.read_file("prompt.md") == "play better"

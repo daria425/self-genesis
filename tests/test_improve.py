@@ -94,8 +94,10 @@ def test_submits_build_on_each_other_and_best_tracks_the_strongest(repo, book):
 
     assert out["outcomes"] == ["new_best", "not_best", "no_change"]
     assert out["best"]["submit"] == 1
-    assert meta.results[0].startswith("Submit 1 · NEW BEST: success 0.5 → 0.6")
-    assert meta.results[1].startswith("Submit 2 · not the new best: success lower than best")
+    # the verdict is ours: both results read the same way to the Meta Agent
+    assert [r.splitlines()[0] for r in meta.results[:2]] == [
+        "Submit 1 · scored on the training tasks", "Submit 2 · scored on the training tasks"]
+    assert not any("best" in r.lower() for r in meta.results)
     assert "nothing changed" in meta.results[2]
     assert meta.session == "meta-s1" and "## Digest" in meta.message
 
@@ -123,17 +125,17 @@ def task(success, eff, invalid):
                                                  "invalid_actions": invalid, "excluded": False}}}]
 
 
-def test_results_compare_with_baseline_best_and_previous_and_read_task_follows(repo, book):
+def test_results_compare_with_baseline_and_previous_and_read_task_follows(repo, book):
     # the baseline has no task results here (the digest of it would need full reports)
     evals = Evals(repo, {"v1": (summary(success=0.6), summary(), task(True, 0.5, 2)),
                          "v2": (summary(success=0.55), summary(), task(True, 0.8, 2))})
     meta = Meta(repo, {"prompt.md": "v1"}, {"prompt.md": "v2"})
     session(repo, evals, meta, book)
     first, second = ([" ".join(line.split()) for line in r.splitlines()] for r in meta.results)
-    assert first[2] == "training baseline best this" and "per task, against baseline:" in first
+    assert first[2] == "training baseline this" and "per task, against baseline:" in first
     assert "torch ✓ eff 0.5 invalid 2" in first
-    assert second[2] == "training baseline best (submit 1) previous (submit 1) this"
-    assert second[3] == "success 0.5 0.6 0.6 0.55"
+    assert second[2] == "training baseline previous (submit 1) this"
+    assert second[3] == "success 0.5 0.6 0.55"
     assert "per task, against submit 1:" in second
     assert "torch ✓ → ✓ eff 0.5 → 0.8 invalid 2 → 2 ← better" in second
     # read_task looks at the latest scored harness: unknown ids list that run's tasks
@@ -164,7 +166,8 @@ def test_worse_held_back_blocks_best_and_hides_the_numbers(repo, book):
     meta = Meta(repo, {"prompt.md": "overfit"})
     out = session(repo, evals, meta, book, n=1)
     assert out["outcomes"] == ["not_best"] and out["best"]["submit"] == 0
-    assert "held-back" in meta.results[0] and "0.123" not in meta.results[0]
+    # not even a hint that held-back blocked it
+    assert "held-back" not in meta.results[0] and "0.123" not in meta.results[0]
     assert Repo(repo).git("rev-parse", "best/s1") == Repo(repo).git("rev-parse", "main")
 
 

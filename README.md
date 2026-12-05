@@ -32,7 +32,7 @@ What we've seen the Meta Agent do:
 
 **Speed:** an iteration took 7–19 min (6 iterations ≈ 80 min). Running every task at once, and train and held-back evals together, cut both evals to ~3 min.
 
-## All sessions (s1–s9)
+## All sessions (s1–s10)
 
 Until s9 the Task Runner and the Meta Agent used the same model. s1–s4 used qwen3.7-flash (Alibaba). s5–s9 used **lfm-3-1.7b (Liquid)** for both, a much smaller model picked to see whether a dumber model can still improve itself. From s8 a session is one conversation (rows are submits, not iterations), and the result is judged against the session's best. Every session starts from `main`'s bare harness. Metrics are success / action efficiency / invalid actions per task. Held-back numbers exist only for iterations that passed train.
 
@@ -67,6 +67,9 @@ Until s9 the Task Runner and the Meta Agent used the same model. s1–s4 used qw
 | | | – | (ran out of OpenRouter credits) | Meta Agent error | – | – |
 | s9 | lfm · 0.1 · as s8 | 1 | prompt: "Minecraft basics" (tiers, fuel, logs → planks, crafting table); `config.yaml` pasted on top | **new best** | **0.733 / 0.712 / 10.7** | **0.789 / 0.641 / 15.4** |
 | | | 2–3 | notes describing further prompt edits, but no file written | no change ×2 | – | – |
+| s10 | Meta Agent **qwen** · 0.6 · Task Runner lfm, as s8 | 1 | code: parse `get_recipe` output into a structured summary; prompt: plan backwards, fuel, tiers | **new best** | 0.655 / 0.498 / 33.8 | 0.444 / 0.380 / 40.7 |
+| | | 2 | code: when a recipe needs planks and logs are held, tell it which lookup turns logs into planks | **new best** | **0.867 / 0.756 / 9.2** | **0.842 / 0.666 / 14.5** |
+| | | 3 | code: more hints (iron, coal); one is wrong (`raw_iron` without a pickaxe) | not best (2 tasks lost to rate limits) | 0.857 / 0.759 / 7.8 | 0.889 / 0.687 / 14.1 |
 
 What changed with lfm:
 
@@ -82,6 +85,15 @@ What the one-conversation loop showed (s8–s9):
 - **The first edit is the best result yet:** a prompt section on basic game rules took training success from 0.27 to 0.73, and held-back from 0.16 to 0.79. It targeted tasks that actually failed.
 - **But lfm doesn't use the loop.** After its first result it never edited again: it submitted notes describing changes it hadn't made, even though the result said nothing changed. Half its calls were still Task Runner actions (`inventory`, `gather`, …), and it never looked at a failed task in detail.
 - **So from s10 the Meta Agent is qwen3.7-flash again, while lfm stays the Task Runner.** The weak Task Runner keeps the headroom; the improver is a model that has shown it can do the job. The question becomes: can a cheap model improve a weaker model's harness? A submit with no file change is now refused instead of counted.
+
+What a qwen Meta Agent did with an lfm Task Runner (s10):
+
+- **It used the loop the way it was meant to.** After each result it opened a failing task (`read_task`: torch, suspicious_stew, lantern) and built on its previous change.
+- **It changed code, not just the prompt,** for the first time since s4: the harness now reads recipe lookups and injects hints at the moment they're needed.
+- **Training success went from 0.27 to 0.87 and held-back from 0.16 to 0.84** in two submits, the best lfm result so far. The first submit more than doubled success but nearly tripled invalid actions; the second fixed that.
+- **Some of its hints are wrong or item-specific** (iron, coal). That's for it to discover, and held-back still went up.
+- **Infra noise matters:** submit 3 lost 2 tasks to rate limits and missed the best by one rate point, while improving everything else.
+- From s11 it no longer sees whether a submit became the best (that's our bookkeeping, and could leak held-back results), and it can edit part of a file instead of rewriting it.
 
 ## Next steps
 

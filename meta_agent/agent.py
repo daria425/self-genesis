@@ -4,7 +4,7 @@ A tool loop: the model reads the first message (history + digest), looks at `har
 through file tools, edits it, and calls `submit(note)`. Each submit is scored by an injected
 callback whose result comes back as the tool result, and the conversation continues on top of
 the files as they are, until `max_submits` submits. A submit with no successful
-`write_file`/`delete_file` since the previous one is refused and not counted (s9). Every file tool is confined to the
+`write_file`/`edit_file`/`delete_file` since the previous one is refused and not counted (s9). Every file tool is confined to the
 harness directory; nothing else on disk can be read or written through them.
 
 This directory is ours, not the Meta Agent's: it can't edit its own prompt, tools or config.
@@ -77,6 +77,20 @@ class FileTools:
         target.write_text(content)
         return f"wrote {target.relative_to(self.root)} ({len(content)} chars)"
 
+    def edit_file(self, path: str, old: str, new: str) -> str:
+        """Replace `old` with `new`; `old` must occur exactly once, so the edit lands where
+        the model meant it to."""
+        if not isinstance(old, str) or not isinstance(new, str):
+            raise ValueError("old and new must be strings")
+        if not old:
+            raise ValueError("old is empty; to write a whole file use write_file")
+        text = self.read_file(path)
+        count = text.count(old)
+        if count != 1:
+            raise ValueError(f"{path}: old text found {count} times; it must occur exactly once"
+                             + ("" if count == 0 else ", so include more of the text around it"))
+        return self.write_file(path, text.replace(old, new)).replace("wrote", "edited", 1)
+
     def delete_file(self, path: str) -> str:
         target = self.resolve(path)
         if not target.is_file():
@@ -98,6 +112,11 @@ TOOLS = [
     _fn("read_file", "Read a file in harness/.", path="Path relative to harness/, e.g. prompt.md"),
     _fn("write_file", "Create or overwrite a file in harness/ with the full new content.",
         path="Path relative to harness/", content="The complete file content"),
+    _fn("edit_file", "Replace one piece of text in a file in harness/. `old` must occur exactly "
+        "once in the file; include enough of the surrounding text to make it unique. Prefer this "
+        "to write_file for changing part of a file.",
+        path="Path relative to harness/", old="The exact text to replace",
+        new="The text to put in its place (empty to delete it)"),
     _fn("delete_file", "Delete a file in harness/.", path="Path relative to harness/"),
     _fn("validate", "Check harness/ as it is now, without playing a task: .json and .yaml "
         "files parse, the code passes the static check, and agent.py imports and loads. "
@@ -149,7 +168,7 @@ OnSubmit = Callable[[str], tuple[str, bool]]  # note -> (result the model reads,
 ReadTask = Callable[[str], str]  # task id -> its full run (frozen.runner.digest.read_task)
 
 NOTHING_WRITTEN = ("error: nothing submitted. You haven't changed any file since your last submit "
-                   "(no write_file or delete_file succeeded). Make your change with write_file, "
+                   "(no write_file, edit_file or delete_file succeeded). Make your change, "
                    "then call submit(note) again.")
 NUDGE = "Use the tools to inspect and edit harness/. When your change is written, call submit(note)."
 NUDGE_LENGTH = ("Your last reply ran out of tokens before it said or did anything. "
@@ -169,6 +188,8 @@ def _call_tool(files: FileTools, validate: Validate | None, read_task: ReadTask 
             return files.read_file(args["path"])
         if name == "write_file":
             return files.write_file(args["path"], args["content"])
+        if name == "edit_file":
+            return files.edit_file(args["path"], args["old"], args["new"])
         if name == "delete_file":
             return files.delete_file(args["path"])
         return f"error: unknown tool {name!r}"
@@ -233,7 +254,7 @@ def run(first_message: str, client: Chat, files: FileTools, config: Config, on_s
                     result = "error: submit needs a note"
             else:
                 result = _call_tool(files, validate, read_task, name, args)
-                if name in ("write_file", "delete_file") and not result.startswith("error"):
+                if name in ("write_file", "edit_file", "delete_file") and not result.startswith("error"):
                     edited = True
             log.info("meta agent %s(%s) -> %s", name, args.get("path") or args.get("task", ""), result.splitlines()[0][:80]
                      if result else "")
