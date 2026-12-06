@@ -54,7 +54,9 @@ log = logging.getLogger(__name__)
 
 SHOWN = (("success_rate", "success"), ("mean_action_efficiency", "action_efficiency"),
          ("mean_invalid_actions", "invalid"), ("mean_lookup_ratio", "lookup_ratio"),
-         ("mean_inventory_checks", "inventory_checks"), ("mean_waste", "waste"))
+         ("mean_inventory_checks", "inventory_checks"), ("mean_waste", "waste"),
+         ("model_calls", "model_calls"), ("reasoning_per_call", "reasoning_per_call"),
+         ("cut_offs", "cut_offs"), ("cost", "cost"))
 
 # work root (the session's worktree), bucket, run_id, session, tags -> eval report
 PATIENCE = 5  # submits in a row without a new best end the session

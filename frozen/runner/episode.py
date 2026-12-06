@@ -41,6 +41,10 @@ TASK_RUNNER_PROVIDER = "liquid"  # OpenRouter provider slug
 # Statuses the harness may report that need no evidence: they don't change scoring.
 SELF_REPORTED = frozenset({"done", "unparseable"})
 
+# The error of a run whose last reply was cut off at the output limit while the model was still
+# thinking, so it named no action. Most of lfm's failed runs end this way (s12: 55 of them).
+CUT_OFF = "output limit reached during reasoning; no action returned"
+
 
 def verdict(harness_status: str, last_error_kind: str | None, refused: bool) -> str:
     """The run's status from evidence, not from the harness's label.
@@ -62,10 +66,32 @@ def verdict(harness_status: str, last_error_kind: str | None, refused: bool) -> 
     return harness_status if harness_status in SELF_REPORTED else "stopped"
 
 
+def cut_off(call: Mapping[str, Any]) -> bool:
+    """Whether a recorded model call hit the output limit without naming an action. Pure."""
+    return call.get("finish_reason") == "length" and not call.get("tool_call")
+
+
+def run_error(status: str, harness_error: str | None,
+              calls: list[Mapping[str, Any]]) -> str | None:
+    """The run's error as the report shows it: `CUT_OFF` when the run ended unparseable because
+    its last reply was cut off, otherwise what the harness said. Pure."""
+    if status == "unparseable" and calls and cut_off(calls[-1]):
+        return CUT_OFF
+    return harness_error
+
+
+def usage(calls: list[Mapping[str, Any]]) -> dict[str, Any]:
+    """Model calls, reasoning tokens, cut-off replies and dollars of one run. Pure."""
+    return {"model_calls": len(calls),
+            "reasoning_tokens": sum(c.get("reasoning_tokens") or 0 for c in calls),
+            "cut_offs": sum(cut_off(c) for c in calls),
+            "cost": round(sum(c.get("cost") or 0 for c in calls), 6)}
+
+
 class _Watched:
     """Passes calls through to the frozen client with the pinned model and provider, keeps the last
     Completion, and records
-    what the model said on every call.
+    what the model said on every call, how the reply ended, its reasoning tokens and its cost.
 
     Recorded here rather than taken from the harness's `Run.turns`, so the Meta Agent can't
     change what the report shows, and so it still lines up when a harness makes several
@@ -85,9 +111,15 @@ class _Watched:
         actions_before = len(self.sim.log)
         self.last = self.client(messages,
                                 **{**params, "model": self.model, "provider": self.provider})
+        used = getattr(self.last, "usage", None) or {}
         self.calls.append({"actions_before": actions_before,
                            "reasoning": getattr(self.last, "reasoning", None),
-                           "content": getattr(self.last, "content", None)})
+                           "content": getattr(self.last, "content", None),
+                           "finish_reason": getattr(self.last, "finish_reason", None),
+                           "tool_call": bool(getattr(self.last, "tool_calls", None)),
+                           "reasoning_tokens": (used.get("completion_tokens_details") or {})
+                           .get("reasoning_tokens"),
+                           "cost": used.get("cost")})
         return self.last
 
 
@@ -159,7 +191,8 @@ def run_episode(
         last = watched.last
         status = verdict(outcome.status, getattr(last, "error_kind", None),
                          any(r.step == 0 for r in sim.log))
-        error = last.error if status in ("infra_error", "timeout") else outcome.error
+        error = last.error if status in ("infra_error", "timeout") \
+            else run_error(status, outcome.error, watched.calls)
         if status != outcome.status:
             log.warning("episode %s: harness said %s, runner says %s",
                         task.target, outcome.status, status)
@@ -168,7 +201,7 @@ def run_episode(
                   "plan": {"actions": [list(a) for a in plan.actions],
                            "lookups": list(plan.lookups)},
                   **to_dict(g, sim.log), "harness_status": outcome.status,
-                  "model_calls": watched.calls}
+                  "usage": usage(watched.calls), "model_calls": watched.calls}
         span.update(output=report)
         for s in scores(g):
             langfuse.score_current_trace(**s)

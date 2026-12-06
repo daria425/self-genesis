@@ -81,6 +81,11 @@ def run_lines(log_: list[Mapping[str, Any]], calls: list[Mapping[str, Any]]) -> 
     return out
 
 
+def _thinking(u: Mapping[str, Any]) -> str:
+    return (f"model calls {u['model_calls']} · reasoning {u['reasoning_tokens']} tokens · "
+            f"cut off {u['cut_offs']}")
+
+
 def task_section(result: Mapping[str, Any], book: RecipeBook) -> list[str]:
     """One task: header, metrics, optimal plan, run. Pure given the book."""
     if "crash" in result:
@@ -91,6 +96,8 @@ def task_section(result: Mapping[str, Any], book: RecipeBook) -> list[str]:
     status = g["status"] + (" (excluded from scores)" if g["excluded"] else "")
     lines = [f"### {g['target']} · {'success' if g['success'] else 'FAILED'} · {status}",
              f"start: {start} · tags: {' '.join(result['tags'])}", _metrics(g)]
+    if "usage" in rep:
+        lines.append(_thinking(rep["usage"]))
     if g["error"]:
         lines.append(f"error: {_one_line(g['error'])}")
     plan = Plan(g["target"], tuple(tuple(a) for a in rep["plan"]["actions"]), g["optimal_raw"],
@@ -121,12 +128,14 @@ def read_task(run: Mapping[str, Any], task_id: str, book: RecipeBook) -> str:
 
 
 def task_row(result: Mapping[str, Any]) -> dict[str, Any] | None:
-    """success / action_efficiency / invalid of one task; None if it crashed or is excluded
+    """success / action_efficiency / invalid / model calls / cut-offs of one task (the last two
+    None for runs recorded before usage was); None if it crashed or is excluded
     from scores (an infra error), so it isn't compared. Pure."""
     if "crash" in result or result["report"]["grade"]["excluded"]:
         return None
-    g = result["report"]["grade"]
-    return {"success": g["success"], "eff": g["action_efficiency"], "invalid": g["invalid_actions"]}
+    g, u = result["report"]["grade"], result["report"].get("usage") or {}
+    return {"success": g["success"], "eff": g["action_efficiency"], "invalid": g["invalid_actions"],
+            "calls": u.get("model_calls"), "cut": u.get("cut_offs")}
 
 
 def _change(before: Mapping[str, Any], after: Mapping[str, Any]) -> str:
@@ -144,6 +153,16 @@ def _fmt(v: Any) -> str:
     return "–" if v is None else str(round(v, 2))
 
 
+def _usage_cols(a: Mapping[str, Any], b: Mapping[str, Any] | None = None) -> str:
+    """`   calls … cut off …` for one task (or before → after), or "" when neither run has them."""
+    if a["calls"] is None and (b is None or b["calls"] is None):
+        return ""
+    if b is None:
+        return f"   calls {_fmt(a['calls'])}   cut off {_fmt(a['cut'])}"
+    return (f"   calls {_fmt(b['calls'])} → {_fmt(a['calls'])}   "
+            f"cut off {_fmt(b['cut'])} → {_fmt(a['cut'])}")
+
+
 def task_lines(run: Mapping[str, Any], prev: Mapping[str, Any]) -> list[str]:
     """One line per training task: this run against `prev`, with changes marked. Pure."""
     before = {r["id"]: task_row(r) for r in prev["results"]}
@@ -157,11 +176,12 @@ def task_lines(run: Mapping[str, Any], prev: Mapping[str, Any]) -> list[str]:
             continue
         if b is None:
             out.append(f"  {name}  {'✓' if a['success'] else '✗'}   eff {_fmt(a['eff'])}   "
-                       f"invalid {a['invalid']}")
+                       f"invalid {a['invalid']}" + _usage_cols(a))
             continue
         mark = _change(b, a)
         out.append(f"  {name}  {'✓' if b['success'] else '✗'} → {'✓' if a['success'] else '✗'}   "
                    f"eff {_fmt(b['eff'])} → {_fmt(a['eff'])}   invalid {b['invalid']} → {a['invalid']}"
+                   + _usage_cols(a, b)
                    + (f"   ← {mark}" if mark else ""))
     return out
 

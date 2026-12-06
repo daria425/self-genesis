@@ -30,6 +30,7 @@ The grader is code-based. It reads the **final inventory**, never the agent's te
 | Waste             | Raw resources consumed beyond the minimum                                                              |
 | Invalid actions   | Number of failed actions                                                                               |
 | Failure reasons   | Specific messages, e.g. `craft iron_pickaxe failed: missing 1 stick`, `smelt iron_ore failed: no fuel` |
+| Thinking          | Model calls, reasoning tokens, replies cut off at the output limit without an action, and cost        |
 
 ## What the agent can change
 

@@ -59,9 +59,14 @@ def summarize(results: Sequence[dict[str, Any]]) -> dict[str, Any]:
     """Aggregate per-task results. Pure.
 
     Each result is `{"id", "tags", "report"}` or `{"id", "tags", "crash"}`. Infra errors
-    (`excluded`) and crashes are counted but left out of every score.
+    (`excluded`) and crashes are counted but left out of every score; `cost` is what the
+    Task Runner's calls cost, so it counts excluded runs too.
     """
     graded = [r["report"]["grade"] for r in results if "report" in r]
+    # Runs from before the runner recorded usage have none; their thinking numbers stay None.
+    used = [r["report"]["usage"] for r in results
+            if "report" in r and not r["report"]["grade"]["excluded"] and "usage" in r["report"]]
+    calls = sum(u["model_calls"] for u in used)
     scored = [g for g in graded if not g["excluded"]]
     wins = [g for g in scored if g["success"]]
 
@@ -90,6 +95,12 @@ def summarize(results: Sequence[dict[str, Any]]) -> dict[str, Any]:
         "mean_lookup_ratio": avg(wins, "lookup_ratio"),
         "mean_repeat_lookups": avg(scored, "repeat_lookups"),
         "mean_inventory_checks": avg(scored, "inventory_checks"),
+        "model_calls": calls if used else None,
+        "reasoning_per_call": round(sum(u["reasoning_tokens"] for u in used) / calls)
+        if calls else None,
+        "cut_offs": sum(u["cut_offs"] for u in used) if used else None,
+        "cost": _round(sum(r["report"]["usage"]["cost"] for r in results
+                           if "report" in r and "usage" in r["report"])) if used else None,
         "statuses": dict(Counter(g["status"] for g in graded)),
         "by_tag": {t: {"n": len(gs), "success_rate": rate(gs)} for t, gs in sorted(by_tag.items())},
     }

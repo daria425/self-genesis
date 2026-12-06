@@ -94,3 +94,18 @@ The loop has to run unattended (N ≈ 20, overnight). s8 died on a 402 (out of c
 - **Readable trail.** `progress.md`: the baseline, one row per submit (held-back included, it's ours), resets, pauses and how the session ended.
 
 Deferred: memory/compaction, K candidates in parallel, a cap on Task Runner calls per episode, Docker isolation.
+
+## Revision 2026-12-05 (3): the Meta Agent sees the Task Runner's thinking
+
+lfm-3-1.7b's reasoning can't be turned off on Liquid, and almost all of a run's output tokens are reasoning (~99%). In s12, 55 runs (19%) ended with a reply cut off at the output limit mid-thought and no tool call: nearly half of all failures, none of them successes. The Meta Agent saw only `unparseable` and the raw harness error.
+
+Probes on the bare harness (train, one run each, `runs/probe-{A,B,C}`): `reasoning_effort: low` barely shortened reasoning (1,750 → 1,686 tokens per call) and solved 6/30 vs 8/30; Liquid's agent sampling (temp 0.1, top_k 50, repetition_penalty 1.1) matched medium (8/30). Neither changes the baseline. The bare harness gets cut off 0–1 times per train eval; the Meta Agent's rule-heavy prompts in s12 got cut off 4–10 times, while s10's code that pre-digests `get_recipe` output cut reasoning per call by ~40%. So the fix is a harness lever, and the Meta Agent needs to see the problem.
+
+- **Recorded per call** (`episode._Watched`): `finish_reason`, whether it named a tool, reasoning tokens, cost. **Per run** (`report["usage"]`): model calls, reasoning tokens, cut-offs, cost.
+- **Named failure.** A run that ends `unparseable` because its last reply was cut off without an action gets the error "output limit reached during reasoning; no action returned". The status stays `unparseable`.
+- **Shown.** The eval summary and result table add `model_calls`, `reasoning_per_call`, `cut_offs`, `cost`; the digest adds a thinking line per task; the per-task result lines add calls and cut-offs (not part of `← better/worse`). Runs from before this show `–`.
+- **Prompt.** The Meta Agent is told the Task Runner's model is small, that thinking is most of the cost, what a cut-off is, and that heavy instructions have made cut-offs more frequent. How to fix it (recovery, external state, shorter prompts) is left for it to find; `harness/` stays bare.
+
+Cut-off recovery (drop the cut-off reply, re-ask "call exactly one tool now", at most once per turn and 5 times per run) was probed outside `harness/`: on the bare harness, with a state block, no gain (8/30, `runs/probe-R`, little to rescue); on `best/s12` alone, train success 0.667 → 0.767 and unparseable 5 → 2 (`runs/probe-S12R`; 7 of 9 cut-off tasks played on, 5 succeeded), for 0.8% more calls. Left out of the baseline on purpose: it's a lever the Meta Agent can now find; if it doesn't, a hint comes later.
+
+Not changed: what counts as best, the baseline harness.

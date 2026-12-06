@@ -7,7 +7,7 @@ import pytest
 from frozen.data.recipes import RecipeBook
 from frozen.grader.grader import Grade
 from frozen.llm.client import Completion, UnsupportedParameters
-from frozen.runner.episode import run_episode, scores, verdict
+from frozen.runner.episode import CUT_OFF, run_episode, run_error, scores, usage, verdict
 from harness.agent import Harness, Task
 
 HARNESS = Harness(prompt="SYSTEM", tools=[],
@@ -30,7 +30,10 @@ class Recorder:
 
     def __call__(self, messages, **params):
         self.calls.append(params)
-        name, args = self.replies.pop(0)
+        reply = self.replies.pop(0)
+        if isinstance(reply, Completion):
+            return reply
+        name, args = reply
         return Completion(finish_reason="tool_calls", reasoning=f"thinking about {name}",
                           tool_calls=({"id": "c", "type": "function",
                                        "function": {"name": name, "arguments": json.dumps(args)}},))
@@ -66,6 +69,33 @@ def test_report_records_every_model_call_against_the_actions_before_it(book):
     assert ep.report["plan"]["lookups"][-1] == "stick"  # the solver picks the plank type
     assert [c["reasoning"] for c in calls] == ["thinking about gather", "thinking about craft",
                                                "thinking about done"]
+
+
+def test_reply_cut_off_while_thinking_is_named_and_counted(book):
+    used = {"completion_tokens_details": {"reasoning_tokens": 300}, "cost": 0.001}
+    replies = [turn("gather", "oak_log"),
+               Completion(finish_reason="length", reasoning="maybe… maybe…", usage=used)]
+    ep = run_episode(Task("stick"), HARNESS, Recorder(replies), book)
+    assert ep.grade.status == "unparseable" and ep.grade.error == CUT_OFF
+    assert ep.report["usage"] == {"model_calls": 2, "reasoning_tokens": 300, "cut_offs": 1,
+                                  "cost": 0.001}
+
+
+def test_run_error_names_a_cut_off_only_when_the_last_reply_was_cut_off():
+    cut = {"finish_reason": "length", "tool_call": False}
+    acted = {"finish_reason": "tool_calls", "tool_call": True}
+    assert run_error("unparseable", "bad json", [acted, cut]) == CUT_OFF
+    assert run_error("unparseable", "bad json", [cut, acted]) == "bad json"  # recovered, then broke
+    assert run_error("unparseable", "bad json", [{"finish_reason": "length", "tool_call": True}]) \
+        == "bad json"  # hit the limit but did name an action
+    assert run_error("done", None, [cut]) is None
+    assert run_error("unparseable", "no calls", []) == "no calls"
+
+
+def test_usage_counts_every_cut_off_and_treats_missing_numbers_as_zero():
+    calls = [{"finish_reason": "length", "tool_call": False, "reasoning_tokens": 8192, "cost": 0.002},
+             {"finish_reason": "tool_calls", "tool_call": True, "reasoning_tokens": None, "cost": None}]
+    assert usage(calls) == {"model_calls": 2, "reasoning_tokens": 8192, "cut_offs": 1, "cost": 0.002}
 
 
 def test_unsupported_config_fails_before_any_model_call(book):

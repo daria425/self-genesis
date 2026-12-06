@@ -37,6 +37,26 @@ def test_summary_scores_only_graded_non_excluded_tasks():
                            "smelt": {"n": 1, "success_rate": 1.0}}
 
 
+def with_usage(r, calls, tokens, cuts, cost):
+    r["report"]["usage"] = {"model_calls": calls, "reasoning_tokens": tokens, "cut_offs": cuts,
+                            "cost": cost}
+    return r
+
+
+def test_summary_thinking_numbers_count_scored_runs_but_cost_counts_every_run():
+    s = summarize([with_usage(result("a", []), 10, 15000, 0, 0.01),
+                   with_usage(result("b", [], success=False, status="unparseable"), 30, 85000, 2, 0.03),
+                   with_usage(result("c", [], success=False, status="infra_error", excluded=True),
+                              5, 9000, 0, 0.005)])
+    assert (s["model_calls"], s["reasoning_per_call"], s["cut_offs"]) == (40, 2500, 2)
+    assert s["cost"] == 0.045
+
+
+def test_summary_of_runs_recorded_before_usage_has_no_thinking_numbers():
+    s = summarize([result("a", [])])
+    assert s["model_calls"] is s["reasoning_per_call"] is s["cut_offs"] is s["cost"] is None
+
+
 def test_summary_with_nothing_scored_has_no_rates():
     s = summarize([result("c", [], success=False, status="infra_error", excluded=True)])
     assert s["scored"] == 0

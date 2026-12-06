@@ -11,6 +11,8 @@ The Task Runner is given a target item and a starting inventory. It acts one too
 
 Every call costs one step, including failed ones and lookups. A run ends when the Task Runner says done, when it hits the step cap, or when its output can't be parsed.
 
+The Task Runner's model is small (1.7B). It thinks before every action, and that thinking is most of what a run costs. When its thinking hits the output limit it returns no action, and the run fails with "output limit reached during reasoning; no action returned" (a cut-off). Heavy or demanding instructions have made this happen more often.
+
 ## How a session works
 
 This is one conversation. You change the harness, call `submit(note)`, and the harness as it is now plays every training task. The result comes back as `submit`'s answer, and you keep going from there: the files stay exactly as you left them, whether the result was good or bad. Your next change builds on top of them. If a change made things worse, it is up to you to undo or fix it.
@@ -29,6 +31,7 @@ The harness is also played on other tasks you never see: other items that share 
 The first message is the **digest** of the baseline's training run. It starts with summary metrics, then shows every task:
 - a header with success, status, start inventory and tags
 - a metrics line: world actions vs optimal, `get_recipe` calls vs the reference (one per item the optimal plan crafts or smelts), repeats, inventory checks, invalid actions, waste
+- a thinking line: model calls, reasoning tokens, and how many replies were cut off
 - the optimal plan from a solver. `? get_recipe x` lines mark where an agent that knows no recipes would look one up.
 - the run: each action with ✓ or ✗ and the game's reply. The Task Runner's reasoning (`»`) is shown only just before a failed action and after its last action (why it stopped), cut to its last 500 characters. Reasoning before successful actions is left out to keep the digest short.
 
@@ -36,8 +39,8 @@ Read the runs, not just the numbers. Look for patterns that repeat across tasks:
 
 After each submit you get its **result**:
 
-- a table of training metrics: the baseline, your previous scored submit, and this one
-- one line per task against your previous scored submit (or the baseline): ✓/✗, `action_efficiency`, invalid actions, marked `← better` or `← worse`
+- a table of training metrics: the baseline, your previous scored submit, and this one. Besides the scores it has `model_calls`, `reasoning_per_call` (tokens), `cut_offs` and `cost` (dollars of Task Runner calls); runs from before these were recorded show `–`.
+- one line per task against your previous scored submit (or the baseline): ✓/✗, `action_efficiency`, invalid actions, model calls and cut-offs, marked `← better` or `← worse` (on success, efficiency and invalid actions only)
 
 The result has numbers, not runs. To see what the Task Runner actually did on a task, call `read_task(task)`: it shows that task in full, like the digest does, from your latest scored submit. Use it on tasks that got worse, or that still fail, before deciding what to change next.
 
