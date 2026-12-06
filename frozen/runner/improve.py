@@ -61,7 +61,7 @@ SHOWN = (("success_rate", "success"), ("mean_action_efficiency", "action_efficie
 # work root (the session's worktree), bucket, run_id, session, tags -> eval report
 PATIENCE = 5  # submits in a row without a new best end the session
 MIN_CREDITS = 5.0  # dollars; below this the session pauses before the next eval
-MAX_LOST = 0.25  # share of an eval's tasks that may end excluded or crashed
+MAX_LOST = 0.25  # share of an eval's tasks that may end excluded or crash the runner
 
 
 class Pause(Exception):
@@ -249,12 +249,13 @@ RESUMED = ("(The session was interrupted and resumes here. harness/ is as you le
 
 def lost(report: Mapping[str, Any], max_lost: float = MAX_LOST) -> str | None:
     """Why an eval can't be scored, or None: more than `max_lost` of its tasks ended excluded
-    (infra errors left after the rerun) or crashed. Pure."""
+    (infra errors left after the rerun) or crashed the runner (our bug). A harness that crashes
+    isn't counted here: those runs are graded as failed (`crashed`). Pure."""
     summary = report["summary"]
     gone = summary["excluded"] + summary["crashed"]
     if summary["tasks"] and gone / summary["tasks"] > max_lost:
         return (f"eval {report['run_id']}: {gone} of {summary['tasks']} tasks lost to infra "
-                f"errors or crashes ({summary['statuses']})")
+                f"errors or runner crashes ({summary['statuses']})")
     return None
 
 
@@ -459,7 +460,7 @@ def _session(session: str, max_submits: int, repo: Repo, out_dir: Path, runs: Pa
         (out_dir / f"submit{k}.diff").write_text(repo.diff())
         problems = [f"changed outside harness/: {p}" for p in outside_harness(record["changed"])]
         problems += data_problems(harness_dir) + static_problems(harness_dir)
-        if not problems:  # a crash while playing shows up in the train eval as `crashed`
+        if not problems:  # a harness crash while playing is graded as `crashed`
             problems = load_check(repo.root)
         if problems:
             return finish("rejected_check", problems)

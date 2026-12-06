@@ -11,13 +11,19 @@ timed, routed, graded or scored:
 - the run's `status`: decided here from what the client and sim saw (`verdict`), not taken
   from the harness, because `infra_error` runs are left out of scoring and a harness that
   could label its own failures `infra_error` would be editing what scores it
+- a harness that raises while playing: the run is graded as it stands, status `crashed`, with
+  the error and the harness line it came from (`blame`). An error raised in our own code
+  still propagates, and the eval runner counts it as a runner crash.
 
 The eval runner (Phase 7) loops this over a task set.
 """
 
+import inspect
 import logging
-from collections.abc import Mapping
+import traceback
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any
 
 from langfuse import get_client
@@ -45,13 +51,32 @@ SELF_REPORTED = frozenset({"done", "unparseable"})
 # thinking, so it named no action. Most of lfm's failed runs end this way (s12: 55 of them).
 CUT_OFF = "output limit reached during reasoning; no action returned"
 
+HARNESS_CODE = Path(inspect.getfile(Harness)).resolve().parent  # the harness/ that is playing
+OUR_CODE = Path(__file__).resolve().parents[1]               # frozen/
 
-def verdict(harness_status: str, last_error_kind: str | None, refused: bool) -> str:
+
+def blame(frames: Iterable[tuple[str, int]], harness_dir: Path = HARNESS_CODE,
+          ours: Path = OUR_CODE) -> str | None:
+    """Where in the harness an exception came from (`harness/agent.py:123`), or None when it came
+    from our code. `frames` are (filename, line) outermost first, as in a traceback; the innermost
+    frame that is in `harness_dir` or `ours` decides (library frames are skipped). Pure."""
+    for filename, line in reversed(list(frames)):
+        path = Path(filename).resolve()
+        if path.is_relative_to(harness_dir):
+            return f"{path.relative_to(harness_dir.parent)}:{line}"
+        if path.is_relative_to(ours):
+            return None
+    return None
+
+
+def verdict(harness_status: str, last_error_kind: str | None, refused: bool,
+            crashed: bool = False) -> str:
     """The run's status from evidence, not from the harness's label.
 
     `last_error_kind` is the frozen client's `error_kind` on the run's last model call;
     `refused` is whether the sim refused an action at the step cap. Pure.
     - the last call failed: `infra_error` or `timeout`, whatever the harness says
+    - the harness raised: `crashed`
     - the sim refused an action at the cap: `step_cap`
     - otherwise the harness's own `done` / `unparseable` is kept; any other label it claims
       (`infra_error`, `timeout`, `step_cap` without evidence, or something unknown) becomes
@@ -61,6 +86,8 @@ def verdict(harness_status: str, last_error_kind: str | None, refused: bool) -> 
         return "infra_error"
     if last_error_kind == "timeout":
         return "timeout"
+    if crashed:
+        return "crashed"
     if refused:
         return "step_cap"
     return harness_status if harness_status in SELF_REPORTED else "stopped"
@@ -187,10 +214,19 @@ def run_episode(
     ) as span:
         sim = Sim(book, task.start)
         watched = _Watched(client, sim, model, provider)
-        outcome = run(task, sim.do, watched, harness)
+        crashed = False
+        try:
+            outcome = run(task, sim.do, watched, harness)
+        except Exception as e:
+            where = blame((f.filename, f.lineno or 0) for f in traceback.extract_tb(e.__traceback__))
+            if where is None:
+                raise
+            log.warning("episode %s: harness crashed at %s: %r", task.target, where, e)
+            crashed = True
+            outcome = Run("crashed", (), f"harness crashed: {type(e).__name__}: {e} ({where})")
         last = watched.last
         status = verdict(outcome.status, getattr(last, "error_kind", None),
-                         any(r.step == 0 for r in sim.log))
+                         any(r.step == 0 for r in sim.log), crashed)
         error = last.error if status in ("infra_error", "timeout") \
             else run_error(status, outcome.error, watched.calls)
         if status != outcome.status:

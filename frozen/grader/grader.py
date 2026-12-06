@@ -4,7 +4,7 @@ It never reads the agent's text. Inputs:
 - `log`: `Sim.log`, every `ActionResult` in order (failed and step-cap-refused ones too).
 - `final_inv`: `Sim.state.inv` after the run.
 - `plan`: the solver's optimal `Plan` for the same target and start.
-- `status` / `error`: how the run ended (`done | step_cap | unparseable | timeout | infra_error | stopped`), as decided by the runner (`frozen.runner.episode.verdict`), not the harness.
+- `status` / `error`: how the run ended (`done | step_cap | unparseable | crashed | timeout | infra_error | stopped`), as decided by the runner (`frozen.runner.episode.verdict`), not the harness.
 
 `infra_error` runs are graded but marked `excluded`, so they never count for or against
 a harness.

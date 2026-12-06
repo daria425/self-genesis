@@ -7,7 +7,7 @@ import pytest
 from frozen.data.recipes import RecipeBook
 from frozen.grader.grader import Grade
 from frozen.llm.client import Completion, UnsupportedParameters
-from frozen.runner.episode import CUT_OFF, run_episode, run_error, scores, usage, verdict
+from frozen.runner.episode import CUT_OFF, blame, run_episode, run_error, scores, usage, verdict
 from harness.agent import Harness, Task
 
 HARNESS = Harness(prompt="SYSTEM", tools=[],
@@ -157,6 +157,51 @@ def test_infra_error_only_reports_status():
 ])
 def test_verdict(harness_status, error_kind, refused, expected):
     assert verdict(harness_status, error_kind, refused) == expected
+
+
+@pytest.mark.parametrize("error_kind, refused, expected", [
+    (None, False, "crashed"),
+    (None, True, "crashed"),       # it crashed, whatever the step count
+    ("infra", False, "infra_error"),  # the provider failed first: not the harness's fault
+])
+def test_verdict_of_a_crashed_harness(error_kind, refused, expected):
+    assert verdict("done", error_kind, refused, crashed=True) == expected
+
+
+def test_blame_names_the_innermost_harness_or_our_frame(tmp_path):
+    harness, ours = tmp_path / "harness", tmp_path / "frozen"
+    lib = "/usr/lib/python3.12/json/decoder.py"
+    assert blame([(str(ours / "runner/episode.py"), 10), (str(harness / "agent.py"), 42), (lib, 7)],
+                 harness, ours) == "harness/agent.py:42"
+    # the harness called our code, which raised: ours
+    assert blame([(str(harness / "agent.py"), 42), (str(ours / "sim/sim.py"), 3), (lib, 7)],
+                 harness, ours) is None
+    assert blame([(lib, 7)], harness, ours) is None
+
+
+def test_a_harness_that_raises_is_graded_as_crashed_with_its_line(book, monkeypatch):
+    """The real episode runner; the harness's `run` compiled as if it lived in harness/agent.py."""
+    from frozen.runner import episode
+    code = ("def run(task, act, client, harness):\n"
+            "    act('gather', 'oak_log')\n"
+            "    return act_twice\n")
+    ns = {}
+    exec(compile(code, str(episode.HARNESS_CODE / "agent.py"), "exec"), ns)
+    monkeypatch.setattr(episode, "run", ns["run"])
+    ep = run_episode(Task("oak_planks", {}), book=book, client=Recorder([]), harness=HARNESS, preflight=False)
+    g = ep.report["grade"]
+    assert (g["status"], g["success"], g["excluded"]) == ("crashed", False, False)
+    assert g["error"] == "harness crashed: NameError: name 'act_twice' is not defined (harness/agent.py:3)"
+    assert g["steps"] == 1  # the run up to the crash is kept
+
+
+def test_an_error_in_our_code_still_propagates(book, monkeypatch):
+    from frozen.runner import episode
+    def run(task, act, client, harness):
+        raise RuntimeError("runner bug")  # this file is neither harness/ nor frozen/: not blamed
+    monkeypatch.setattr(episode, "run", run)
+    with pytest.raises(RuntimeError):
+        run_episode(Task("oak_planks", {}), book=book, client=Recorder([]), harness=HARNESS, preflight=False)
 
 
 def test_harness_cannot_relabel_a_failure_as_infra_error(book, monkeypatch):

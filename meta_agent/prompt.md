@@ -9,7 +9,7 @@ The Task Runner is given a target item and a starting inventory. It acts one too
 - `inventory()`: show what it holds.
 - `done()`: stop.
 
-Every call costs one step, including failed ones and lookups. A run ends when the Task Runner says done, when it hits the step cap, or when its output can't be parsed.
+Every call costs one step, including failed ones and lookups. A run ends when the Task Runner says done, when it hits the step cap, when its output can't be parsed, or when the harness code raises an error (status `crashed`: the run fails, and its error names the harness line).
 
 The Task Runner's model is small (1.7B). It thinks before every action, and that thinking is most of what a run costs. When its thinking hits the output limit it returns no action, and the run fails with "output limit reached during reasoning; no action returned" (a cut-off). Heavy or demanding instructions have made this happen more often.
 

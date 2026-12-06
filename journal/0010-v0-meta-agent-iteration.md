@@ -109,3 +109,14 @@ Probes on the bare harness (train, one run each, `runs/probe-{A,B,C}`): `reasoni
 Cut-off recovery (drop the cut-off reply, re-ask "call exactly one tool now", at most once per turn and 5 times per run) was probed outside `harness/`: on the bare harness, with a state block, no gain (8/30, `runs/probe-R`, little to rescue); on `best/s12` alone, train success 0.667 → 0.767 and unparseable 5 → 2 (`runs/probe-S12R`; 7 of 9 cut-off tasks played on, 5 succeeded), for 0.8% more calls. Left out of the baseline on purpose: it's a lever the Meta Agent can now find; if it doesn't, a hint comes later.
 
 Not changed: what counts as best, the baseline harness.
+
+## Revision 2026-12-06: a crashing harness is a failed run, not lost data
+
+s13 submit 2 shipped `agent.py` with a `NameError` that only fired while playing (`validate` only imports it). Every task raised, the eval runner recorded each as a runner crash (left out of every score), and `lost()` paused the session as if the provider had failed. The crash path predates the Meta Agent editing `agent.py`: then, a crash could only be our bug. Two holes: a session stops on the Meta Agent's mistake instead of showing it to it, and a harness that crashes on the hard tasks scores *higher*, because those tasks drop out of the score.
+
+- **Blame.** `episode.run_episode` catches an exception from the harness's `run`; `blame` walks the traceback from the innermost frame and stops at the first one in `harness/` (the harness's fault) or `frozen/` (ours). Library frames are skipped.
+- **Harness's fault:** the run is graded as it stands with status `crashed` (scored, success false, not excluded), error `harness crashed: <Type>: <message> (harness/<file>:<line>)`. An infra error or timeout on the last model call still wins: the provider failed first.
+- **Ours:** the exception propagates as before; the eval runner records a runner crash, and `lost()` (infra errors + runner crashes only) can pause the session.
+- The Meta Agent's prompt lists `crashed` among the ways a run ends.
+
+Also (2026-12-06): the per-task result lines show reasoning tokens; a cached eval from before usage was recorded isn't reused as a baseline.
