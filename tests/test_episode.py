@@ -78,7 +78,16 @@ def test_reply_cut_off_while_thinking_is_named_and_counted(book):
     ep = run_episode(Task("stick"), HARNESS, Recorder(replies), book)
     assert ep.grade.status == "unparseable" and ep.grade.error == CUT_OFF
     assert ep.report["usage"] == {"model_calls": 2, "reasoning_tokens": 300, "cut_offs": 1,
-                                  "cost": 0.001}
+                                  "text_replies": 0, "cost": 0.001}
+
+
+def test_text_reply_without_an_action_is_named_with_its_start_and_counted(book):
+    replies = [turn("gather", "oak_log"),
+               Completion(finish_reason="stop", content="**Current status**\n\n- " + "x" * 300)]
+    ep = run_episode(Task("stick"), HARNESS, Recorder(replies), book)
+    assert ep.grade.status == "unparseable"
+    assert ep.grade.error.startswith('replied with text instead of a tool call: "**Current status** - xxx')
+    assert ep.grade.error.endswith('…"') and ep.report["usage"]["text_replies"] == 1
 
 
 def test_run_error_names_a_cut_off_only_when_the_last_reply_was_cut_off():
@@ -90,12 +99,18 @@ def test_run_error_names_a_cut_off_only_when_the_last_reply_was_cut_off():
         == "bad json"  # hit the limit but did name an action
     assert run_error("done", None, [cut]) is None
     assert run_error("unparseable", "no calls", []) == "no calls"
+    text = {"finish_reason": "stop", "tool_call": False, "content": "I'm  done\nhere"}
+    assert run_error("unparseable", "bad json", [acted, text]) == \
+        'replied with text instead of a tool call: "I\'m done here"'
+    blank = {"finish_reason": "stop", "tool_call": False, "content": "  "}
+    assert run_error("unparseable", "bad json", [blank]) == "bad json"  # nothing said: not text
 
 
 def test_usage_counts_every_cut_off_and_treats_missing_numbers_as_zero():
     calls = [{"finish_reason": "length", "tool_call": False, "reasoning_tokens": 8192, "cost": 0.002},
              {"finish_reason": "tool_calls", "tool_call": True, "reasoning_tokens": None, "cost": None}]
-    assert usage(calls) == {"model_calls": 2, "reasoning_tokens": 8192, "cut_offs": 1, "cost": 0.002}
+    assert usage(calls) == {"model_calls": 2, "reasoning_tokens": 8192, "cut_offs": 1,
+                            "text_replies": 0, "cost": 0.002}
 
 
 def test_unsupported_config_fails_before_any_model_call(book):

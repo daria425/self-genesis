@@ -51,6 +51,11 @@ SELF_REPORTED = frozenset({"done", "unparseable"})
 # thinking, so it named no action. Most of lfm's failed runs end this way (s12: 55 of them).
 CUT_OFF = "output limit reached during reasoning; no action returned"
 
+# The error of a run whose last reply ended normally but as text, with no tool call (s13: 11 of
+# 12 unparseable runs, mostly "**Current status** ..." summaries). The reply's start follows.
+TEXT_REPLY = "replied with text instead of a tool call"
+TEXT_SHOWN = 200  # characters of the reply shown in the error
+
 HARNESS_CODE = Path(inspect.getfile(Harness)).resolve().parent  # the harness/ that is playing
 OUR_CODE = Path(__file__).resolve().parents[1]               # frozen/
 
@@ -98,20 +103,32 @@ def cut_off(call: Mapping[str, Any]) -> bool:
     return call.get("finish_reason") == "length" and not call.get("tool_call")
 
 
+def text_reply(call: Mapping[str, Any]) -> bool:
+    """Whether a recorded model call ended normally with text and no action. Pure."""
+    return (call.get("finish_reason") == "stop" and not call.get("tool_call")
+            and bool((call.get("content") or "").strip()))
+
+
 def run_error(status: str, harness_error: str | None,
               calls: list[Mapping[str, Any]]) -> str | None:
-    """The run's error as the report shows it: `CUT_OFF` when the run ended unparseable because
-    its last reply was cut off, otherwise what the harness said. Pure."""
+    """The run's error as the report shows it, when it ended unparseable on its last reply:
+    `CUT_OFF` if that reply was cut off, `TEXT_REPLY` and the reply's start if it was text;
+    otherwise what the harness said. Pure."""
     if status == "unparseable" and calls and cut_off(calls[-1]):
         return CUT_OFF
+    if status == "unparseable" and calls and text_reply(calls[-1]):
+        text = " ".join(calls[-1]["content"].split())
+        return f'{TEXT_REPLY}: "{text[:TEXT_SHOWN]}{"…" if len(text) > TEXT_SHOWN else ""}"'
     return harness_error
 
 
 def usage(calls: list[Mapping[str, Any]]) -> dict[str, Any]:
-    """Model calls, reasoning tokens, cut-off replies and dollars of one run. Pure."""
+    """Model calls, reasoning tokens, cut-off and text-only replies, and dollars of one run.
+    Pure."""
     return {"model_calls": len(calls),
             "reasoning_tokens": sum(c.get("reasoning_tokens") or 0 for c in calls),
             "cut_offs": sum(cut_off(c) for c in calls),
+            "text_replies": sum(text_reply(c) for c in calls),
             "cost": round(sum(c.get("cost") or 0 for c in calls), 6)}
 
 

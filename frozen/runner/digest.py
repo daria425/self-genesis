@@ -83,7 +83,8 @@ def run_lines(log_: list[Mapping[str, Any]], calls: list[Mapping[str, Any]]) -> 
 
 def _thinking(u: Mapping[str, Any]) -> str:
     return (f"model calls {u['model_calls']} · reasoning {u['reasoning_tokens']} tokens · "
-            f"cut off {u['cut_offs']}")
+            f"cut off {u['cut_offs']}"
+            + (f" · text replies {u['text_replies']}" if "text_replies" in u else ""))
 
 
 def task_section(result: Mapping[str, Any], book: RecipeBook) -> list[str]:

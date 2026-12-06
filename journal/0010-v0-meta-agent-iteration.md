@@ -120,3 +120,5 @@ s13 submit 2 shipped `agent.py` with a `NameError` that only fired while playing
 - The Meta Agent's prompt lists `crashed` among the ways a run ends.
 
 Also (2026-12-06): the per-task result lines show reasoning tokens; a cached eval from before usage was recorded isn't reused as a baseline.
+
+Also (2026-12-06): text replies. In s13, 11 of 12 unparseable runs per submit weren't cut-offs: lfm ended a reply normally with a text summary ("**Current status** ...") and no tool call, mostly on the hardest tasks (optimal plan ~30 steps vs ~14) after ~70 calls. A run that ends `unparseable` on such a reply gets the error `replied with text instead of a tool call: "<first 200 characters>"`; `usage`, the summary and the result table count `text_replies`. The Meta Agent's prompt names it next to cut-offs; the fix is left to it.

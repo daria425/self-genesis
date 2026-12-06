@@ -99,6 +99,9 @@ def summarize(results: Sequence[dict[str, Any]]) -> dict[str, Any]:
         "reasoning_per_call": round(sum(u["reasoning_tokens"] for u in used) / calls)
         if calls else None,
         "cut_offs": sum(u["cut_offs"] for u in used) if used else None,
+        # runs from before text replies were counted have none: None, not 0
+        "text_replies": sum(u["text_replies"] for u in used)
+        if used and all("text_replies" in u for u in used) else None,
         "cost": _round(sum(r["report"]["usage"]["cost"] for r in results
                            if "report" in r and "usage" in r["report"])) if used else None,
         "statuses": dict(Counter(g["status"] for g in graded)),
