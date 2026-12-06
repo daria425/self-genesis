@@ -210,7 +210,8 @@ def test_cached_baselines_are_reused(repo, book):
         path.write_text(json.dumps({"run_id": f"cached-{bucket}", "bucket": bucket,
                                     "harness_hash": version,
                                     "model": TASK_RUNNER_MODEL, "provider": TASK_RUNNER_PROVIDER,
-                                    "summary": summary(), "results": []}))
+                                    "summary": {**summary(), "cut_offs": 0},
+                                    "results": []}))
     evals = Evals()
     out = session(repo, evals, Meta(), book)
     assert evals.calls == [] and out["baseline"]["runs"] == ["cached-train", "cached-gate"]
@@ -263,10 +264,13 @@ def test_find_run_matches_harness_content_model_and_provider(tmp_path):
     q = "qwen/qwen3.7-flash"
     for run_id, version, model, provider in [("a", "h1", q, "alibaba"), ("b", "h1", "other", "alibaba"),
                                              ("c", "h2", q, "alibaba"), ("d", "h1", q, "together"),
-                                             ("e", "h1", q, None)]:  # e: from before the pin
+                                             ("e", "h1", q, None),  # e: from before the pin
+                                             ("f", "h1", q, "alibaba")]:  # f: from before usage
         (tmp_path / run_id).mkdir()
+        summary = {} if run_id == "f" else {"cut_offs": 0}
         (tmp_path / run_id / "train.json").write_text(json.dumps(
-            {"run_id": run_id, "harness_hash": version, "model": model, "provider": provider}))
+            {"run_id": run_id, "harness_hash": version, "model": model, "provider": provider,
+             "summary": summary}))
     assert find_run("train", "h1", tmp_path, q, "alibaba")["run_id"] == "a"
     assert find_run("train", "h1", tmp_path, q, "together")["run_id"] == "d"
     assert find_run("train", "h3", tmp_path) is None

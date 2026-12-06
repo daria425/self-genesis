@@ -40,7 +40,7 @@ Read the runs, not just the numbers. Look for patterns that repeat across tasks:
 After each submit you get its **result**:
 
 - a table of training metrics: the baseline, your previous scored submit, and this one. Besides the scores it has `model_calls`, `reasoning_per_call` (tokens), `cut_offs` and `cost` (dollars of Task Runner calls); runs from before these were recorded show `–`.
-- one line per task against your previous scored submit (or the baseline): ✓/✗, `action_efficiency`, invalid actions, model calls and cut-offs, marked `← better` or `← worse` (on success, efficiency and invalid actions only)
+- one line per task against your previous scored submit (or the baseline): ✓/✗, `action_efficiency`, invalid actions, model calls, reasoning tokens and cut-offs, marked `← better` or `← worse` (on success, efficiency and invalid actions only)
 
 The result has numbers, not runs. To see what the Task Runner actually did on a task, call `read_task(task)`: it shows that task in full, like the digest does, from your latest scored submit. Use it on tasks that got worse, or that still fail, before deciding what to change next.
 

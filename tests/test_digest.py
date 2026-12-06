@@ -121,13 +121,13 @@ def test_task_lines_without_a_comparable_previous_show_this_run_only():
 def test_task_lines_show_calls_and_cut_offs_when_recorded():
     def used(task_id, calls, cuts):
         r = scored(task_id, False, None, 0)
-        r["report"]["usage"] = {"model_calls": calls, "reasoning_tokens": 0, "cut_offs": cuts,
+        r["report"]["usage"] = {"model_calls": calls, "reasoning_tokens": 9000, "cut_offs": cuts,
                                 "cost": 0}
         return r
     prev = {"results": [scored("torch", False, None, 0)]}  # recorded before usage was
     run = {"results": [used("torch", 40, 1)]}
     assert " ".join(task_lines(run, prev)[0].split()) == \
-        "torch ✗ → ✗ eff – → – invalid 0 → 0 calls – → 40 cut off – → 1"
+        "torch ✗ → ✗ eff – → – invalid 0 → 0 calls – → 40 reasoning – → 9000 cut off – → 1"
 
 
 def test_read_task_finds_one_task_or_lists_the_ids(book):

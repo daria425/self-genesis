@@ -128,14 +128,15 @@ def read_task(run: Mapping[str, Any], task_id: str, book: RecipeBook) -> str:
 
 
 def task_row(result: Mapping[str, Any]) -> dict[str, Any] | None:
-    """success / action_efficiency / invalid / model calls / cut-offs of one task (the last two
-    None for runs recorded before usage was); None if it crashed or is excluded
+    """success / action_efficiency / invalid / model calls / reasoning tokens / cut-offs of one
+    task (the last three None for runs recorded before usage was); None if it crashed or is excluded
     from scores (an infra error), so it isn't compared. Pure."""
     if "crash" in result or result["report"]["grade"]["excluded"]:
         return None
     g, u = result["report"]["grade"], result["report"].get("usage") or {}
     return {"success": g["success"], "eff": g["action_efficiency"], "invalid": g["invalid_actions"],
-            "calls": u.get("model_calls"), "cut": u.get("cut_offs")}
+            "calls": u.get("model_calls"), "reasoning": u.get("reasoning_tokens"),
+            "cut": u.get("cut_offs")}
 
 
 def _change(before: Mapping[str, Any], after: Mapping[str, Any]) -> str:
@@ -154,12 +155,14 @@ def _fmt(v: Any) -> str:
 
 
 def _usage_cols(a: Mapping[str, Any], b: Mapping[str, Any] | None = None) -> str:
-    """`   calls … cut off …` for one task (or before → after), or "" when neither run has them."""
+    """`   calls … reasoning … cut off …` for one task (or before → after), or "" when neither run has them."""
     if a["calls"] is None and (b is None or b["calls"] is None):
         return ""
     if b is None:
-        return f"   calls {_fmt(a['calls'])}   cut off {_fmt(a['cut'])}"
+        return (f"   calls {_fmt(a['calls'])}   reasoning {_fmt(a['reasoning'])}   "
+                f"cut off {_fmt(a['cut'])}")
     return (f"   calls {_fmt(b['calls'])} → {_fmt(a['calls'])}   "
+            f"reasoning {_fmt(b['reasoning'])} → {_fmt(a['reasoning'])}   "
             f"cut off {_fmt(b['cut'])} → {_fmt(a['cut'])}")
 
 

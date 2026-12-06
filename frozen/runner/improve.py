@@ -193,11 +193,13 @@ def _num(v: Any) -> str:
 def find_run(bucket: str, version: str, runs: Path = RUNS,
              model: str = TASK_RUNNER_MODEL,
              provider: str = TASK_RUNNER_PROVIDER) -> dict[str, Any] | None:
-    """The latest eval of this harness content on this bucket, model and provider, if any."""
+    """The latest eval of this harness content on this bucket, model and provider, if any.
+    Runs recorded before usage was (no `cut_offs` in the summary) aren't reused, so the
+    baseline column shows the Task Runner's thinking."""
     for path in sorted(runs.glob(f"*/{bucket}.json"), reverse=True):
         run = json.loads(path.read_text())
         if (run.get("harness_hash"), run.get("model"), run.get("provider")) == (
-                version, model, provider):
+                version, model, provider) and "cut_offs" in run.get("summary", {}):
             return run
     return None
 
