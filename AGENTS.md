@@ -117,3 +117,24 @@ This is a collaboration, not a hand-the-keys-over build.
 - Isolation: Docker containers for the agents, starting in the agent phase. The earlier phases run locally (see `journal/0005`).
 - Decisions: ADRs live in `journal/`.
 - Logging: logging or structlog (later maybe) only, no raw debug prints
+
+## Cloud runs
+
+Long Meta Agent sessions run on a Hetzner VPS (CPX22: 2 vCPU, 4 GB, Ubuntu 26.04) so the laptop can be off; see `journal/0013`. The server is where runs happen; the laptop is where we edit and analyse. Don't run or commit on both.
+
+- **Box:** user `genesis` (key-only SSH, sudo, ufw allows only SSH), repo at `~/self-genesis`, `uv` in `~/.local/bin`, session worktrees in `~/self-genesis-sessions/`. `.env` is copied over (mode 600). The IP is in the Hetzner console.
+- **Run a session:**
+  ```bash
+  ssh genesis@<server-ip>
+  cd self-genesis
+  tmux new -s s15                     # Ctrl-b d to detach; it keeps running
+  uv run python scripts/improve.py --session s15 -n 8 2>&1 | tee runs/improve-s15.log
+  tmux attach -t s15                  # come back later
+  ```
+- **Code goes through git, never rsync of `.git`** (that would wipe the `meta/*` and `best/*` branches sessions create on the box). The box is a git remote `box` of the laptop repo, and its checkout accepts pushes (`receive.denyCurrentBranch updateInstead`):
+  ```bash
+  git push box main                              # laptop → box, after committing
+  git fetch box 'refs/heads/meta/*:refs/heads/meta/*' 'refs/heads/best/*:refs/heads/best/*'   # box → laptop
+  ```
+- **Results** (gitignored, so rsync; from the laptop): `rsync -az genesis@<server-ip>:self-genesis/runs/ ~/projects/self-genesis/runs/`
+- **Disk:** ~45 MB of `runs/` per session against ~70 GB free. Once results are pulled back, old `runs/` folders and finished session worktrees can be deleted on the box.
