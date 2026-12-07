@@ -25,7 +25,7 @@ from pathlib import Path
 from typing import Any, Literal
 
 import yaml
-from langfuse import observe
+from langfuse import get_client, observe
 
 META_DIR = Path(__file__).parent
 MAX_FILE_CHARS = 200_000
@@ -270,22 +270,28 @@ def run(first_message: str, client: Chat, files: FileTools, config: Config, on_s
                 messages.append({"role": "tool", "tool_call_id": call["id"],
                                  "content": f"error: unreadable arguments: {e}"})
                 continue
-            if name == "submit":
-                note = str(args.get("note") or "").strip()
-                if not edited:  # not counted, and the turn budget keeps running
-                    result = NOTHING_WRITTEN
-                elif note:
-                    notes.append(note)
-                    since_submit = 0
-                    edited = False
-                    log.info("meta agent submit %d after %d turns", len(notes), turn)
-                    result, stop = on_submit(note)
+            # each tool call is its own observation, so submit results and read_task
+            # outputs can be filtered by name in Langfuse
+            with get_client().start_as_current_observation(
+                    name=f"tool:{name}", as_type="tool", input=args) as span:
+                if name == "submit":
+                    note = str(args.get("note") or "").strip()
+                    if not edited:  # not counted, and the turn budget keeps running
+                        result = NOTHING_WRITTEN
+                    elif note:
+                        notes.append(note)
+                        since_submit = 0
+                        edited = False
+                        log.info("meta agent submit %d after %d turns", len(notes), turn)
+                        result, stop = on_submit(note)
+                    else:
+                        result = "error: submit needs a note"
                 else:
-                    result = "error: submit needs a note"
-            else:
-                result = _call_tool(files, validate, read_task, name, args)
-                if name in ("write_file", "edit_file", "delete_file") and not result.startswith("error"):
-                    edited = True
+                    result = _call_tool(files, validate, read_task, name, args)
+                    if name in ("write_file", "edit_file", "delete_file") and not result.startswith("error"):
+                        edited = True
+                span.update(output=result,
+                            level="ERROR" if result.startswith("error") else "DEFAULT")
             log.info("meta agent %s(%s) -> %s", name, args.get("path") or args.get("task", ""), result.splitlines()[0][:80]
                      if result else "")
             messages.append({"role": "tool", "tool_call_id": call["id"], "content": result})
