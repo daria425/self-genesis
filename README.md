@@ -3,7 +3,26 @@
 This project is motivated by the question: can a cheap model modify its own harness to match or beat a SOTA model in the execution of a task?
 In other words, can Qwen 3.7 outperform Opus when tasked with **optimally** crafting Minecraft glowstone?
 
-Results so far, session by session: [Self-Genesis results chart](https://claude.ai/artifact/PdyC8pxSK15cKQ6ag4g14h). Run-by-run details live in the git history and `journal/`.
+Run-by-run details live in the git history and `journal/`.
+
+## Timeline
+
+What we changed in the setup before each session, and the best held-back success it reached (tasks the Meta Agent never sees).
+
+```mermaid
+timeline
+    title Setup changes → best held-back success
+    section qwen plays, qwen improves
+        s1–s4 : bare qwen already solves every task : best prompt matches Opus on efficiency (0.94 vs 0.95)
+    section lfm plays, lfm improves
+        s5–s9 : Task Runner swapped to the weak lfm-3-1.7b (bare 0.16) : one conversation per session, nothing reverted : best 0.79 (s9)
+    section lfm plays, qwen improves
+        s10 : Meta Agent swapped to qwen : 0.84
+        s11 : best verdict hidden, edit_file tool : 0.68
+        s12 : long-run reliability (worktree, resume, pauses) : 0.63, overthinking found
+        s13 : Meta Agent sees lfm's thinking, cut-offs named : harness crashes scored as failures : 0.42 (3 submits)
+        s14 : text-only replies named and counted : 0.89 — best so far
+```
 
 ## The loop
 
@@ -61,7 +80,7 @@ One session is one conversation. Every submit is scored and the result comes bac
 
 **A cheap model improving a weaker one (s10–s12)**
 
-- **Split models (s10 on):** qwen improves, lfm plays. qwen read failing tasks after each result and changed code, not just the prompt. In two submits, training success went from 0.27 to 0.87 and held-back from 0.16 to 0.84. That's still the best lfm result.
+- **Split models (s10 on):** qwen improves, lfm plays. qwen read failing tasks after each result and changed code, not just the prompt. In two submits, training success went from 0.27 to 0.87 and held-back from 0.16 to 0.84. That stayed the best lfm result until s14.
 - **Best verdict hidden and partial edits (s11):** the Meta Agent stopped seeing whether a submit became the best, and got a tool to edit part of a file. It still made progress, then lost three submits rewriting one broken JSON file about 20 times.
 - **Long-run reliability (s12):** worktrees, resume, credit pauses and stuck resets all worked live. The session paused at submit 6 when credits ran low. Best: training 0.67, held-back 0.63.
 
@@ -75,7 +94,15 @@ One session is one conversation. Every submit is scored and the result comes bac
   - Re-asking "call one tool now" after a cut-off rescued most cut-off runs on s12's harness (0.67 → 0.77 training success).
 - **What we changed:** the Meta Agent now sees cut-offs and thinking costs by name, and is told the Task Runner's model is small. We left the fix itself for it to find.
 
+**Naming the failures (s13–s14)**
+
+- **s13:** with thinking visible, the Meta Agent's own note says it shortened the prompt "to reduce cut-off risk", and it moved recipe parsing into a code tool. Cut-offs fell to 0–1 per eval. A new failure took their place: on the hardest tasks, after ~70 calls, lfm ended with a text "status update" instead of an action. Its best held-back was 0.42 (3 submits).
+- **A crash is the Meta Agent's mistake, not ours:** one s13 submit raised a `NameError` on every task, and the runner treated that like a provider outage and paused. Now a crashing harness is scored as failed runs, with the error and line shown to the Meta Agent.
+- **s14:** text-only replies got their own name and count, like cut-offs. In its very first submit, the Meta Agent added recovery: when lfm gets cut off or replies with text, re-ask for one tool call. That's the lever we had kept as a possible hint. It found it unprompted. Best: **training 0.93, held-back 0.89**, the best lfm result so far, at about $0.80 per submit. From submit 5 on, no run ended without an action.
+- **What's still flat:** action efficiency stays around 0.6–0.7. lfm now finishes almost every task, but not with tight plans. At this level, submits differ by one task out of 30, which is noise.
+
 ## Next
 
-- **s13:** a fresh session where the Meta Agent can see the thinking problem.
-- **Longer runs:** sessions of many submits, then memory or compaction for the Meta Agent's growing context.
+- **Efficiency:** the success ceiling is nearly reached; plans aren't getting tighter.
+- **Frontier Meta Agent:** swap only the improver and compare against s14.
+- **Longer runs:** memory or compaction for the Meta Agent's growing context.
