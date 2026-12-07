@@ -373,7 +373,7 @@ def test_no_new_best_in_patience_submits_ends_the_session(repo, book):
 
 
 def test_low_credits_pause_before_the_eval_and_the_session_resumes(repo, book):
-    left = iter([30.0, 30.0, 2.0])  # start, submit 1, submit 2
+    left = iter([30.0, 30.0, 1.5])  # start, submit 1, submit 2
     evals = Evals({"v1": (summary(success=0.6), summary())}, runs=repo / "runs")
 
     class Saving(Meta):
@@ -383,14 +383,14 @@ def test_low_credits_pause_before_the_eval_and_the_session_resumes(repo, book):
 
     out = session(repo, evals, Saving({"prompt.md": "v1"}, {"prompt.md": "v2"}), book,
                   credits=lambda: next(left))
-    assert out["meta_status"] == "paused" and "$2.00" in out["meta_error"] and out["resumable"]
+    assert out["meta_status"] == "paused" and "$1.50" in out["meta_error"] and out["resumable"]
     assert out["submits"] == 1 and len(evals.calls) == 4  # submit 2 was never played
 
     meta = Meta({})  # nothing new to write: submit 2's files come back from the pause
     out = session(repo, evals, meta, book, resume=True)
     assert meta.more["edited"] is True
     with pytest.raises(RuntimeError, match="credits"):
-        session(repo, evals, Meta(), book, name="s2", credits=lambda: 4.99)
+        session(repo, evals, Meta(), book, name="s2", credits=lambda: 1.99)
 
 
 def test_an_eval_that_lost_most_tasks_pauses_the_session(repo, book):
