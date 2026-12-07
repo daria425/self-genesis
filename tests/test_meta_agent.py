@@ -81,7 +81,7 @@ class Script:
 EDIT = call("write_file", path="prompt.md", content="edited")  # a submit needs an edit before it
 
 
-def play(client, files, max_submits=1, on_submit=lambda note: ("scored", False), **kw):
+def play(client, files, max_submits=1, on_submit=lambda note: ("scored", False, True), **kw):
     return run("digest", client, files, CONFIG, on_submit, max_submits, prompt="SYSTEM", **kw)
 
 
@@ -102,7 +102,7 @@ def test_each_submit_is_scored_and_the_session_continues_on_the_same_files(files
 
     def on_submit(note):
         scored.append((note, files.read_file("prompt.md")))
-        return f"result {len(scored)}", False
+        return f"result {len(scored)}", False, True
 
     client = Script([call("write_file", path="prompt.md", content="v1")],
                     [call("submit", note="first")],
@@ -112,6 +112,13 @@ def test_each_submit_is_scored_and_the_session_continues_on_the_same_files(files
     assert sub.status == "done" and sub.notes == ("first", "second") and sub.turns == 4
     assert scored == [("first", "v1"), ("second", "v2")]
     assert client.seen[2][-1] == {"role": "tool", "tool_call_id": "c-submit", "content": "result 1"}
+
+
+def test_a_submit_the_runner_did_not_count_leaves_the_budget(files):
+    answers = iter([("nothing changed", False, False), ("scored", False, True)])
+    client = Script([EDIT, call("submit", note="same")], [EDIT, call("submit", note="real")])
+    sub = play(client, files, max_submits=1, on_submit=lambda note: next(answers))
+    assert sub.status == "done" and sub.notes == ("real",) and sub.turns == 2
 
 
 def test_tool_errors_go_back_to_the_model_and_the_loop_continues(files):
@@ -156,7 +163,7 @@ def test_read_task_reports_back_to_the_model(files):
 
 def test_on_submit_can_stop_the_session_early(files):
     client = Script([EDIT, call("submit", note="a")])
-    sub = play(client, files, max_submits=5, on_submit=lambda note: ("perfect", True))
+    sub = play(client, files, max_submits=5, on_submit=lambda note: ("perfect", True, True))
     assert sub.status == "stopped" and sub.notes == ("a",)
 
 
@@ -181,7 +188,7 @@ def test_a_submit_without_an_edit_is_refused_and_not_counted(files):
                     [call("write_file", path="nope/../../x", content="y"), call("submit", note="b")],
                     [EDIT, call("submit", note="c")])
     sub = play(client, files, max_submits=2,
-               on_submit=lambda note: (scored.append(note) or "scored", False))
+               on_submit=lambda note: (scored.append(note) or "scored", False, True))
     assert sub.status == "done" and sub.notes == ("a", "c") and scored == ["a", "c"]
     refused = [client.seen[1][-1]["content"], client.seen[3][-1]["content"]]
     assert all(r.startswith("error: nothing submitted") for r in refused)
@@ -258,5 +265,5 @@ def test_a_prompt_past_max_context_ends_the_session(files):
     client = Script([EDIT, call("submit", note="a")], big)
     config = Config(model="m", provider="p", temperature=0, reasoning_effort="high", max_turns=4,
                     max_context=700)
-    sub = run("digest", client, files, config, lambda note: ("scored", False), 3, prompt="SYSTEM")
+    sub = run("digest", client, files, config, lambda note: ("scored", False, True), 3, prompt="SYSTEM")
     assert sub.status == "context_full" and sub.notes == ("a",) and "701" in sub.error

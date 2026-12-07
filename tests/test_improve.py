@@ -79,7 +79,7 @@ class Meta:
             for path, text in files.items():
                 (self.root / "harness" / path).parent.mkdir(parents=True, exist_ok=True)
                 (self.root / "harness" / path).write_text(text)
-            text, stop = on_submit(f"note {i + 1}")
+            text, stop, _ = on_submit(f"note {i + 1}")
             self.results.append(text)
             if stop:
                 return SimpleNamespace(status="stopped", turns=i + 1, error=None)
@@ -254,7 +254,7 @@ def test_meta_default_wires_the_real_agent(repo):
                                    tool_calls=tuple(replies.pop(0)))
 
     seen = []
-    result = meta_default(repo, "digest", "meta-t", lambda note: (seen.append(note) or "scored", False),
+    result = meta_default(repo, "digest", "meta-t", lambda note: (seen.append(note) or "scored", False, True),
                           lambda task: "", 1, client=Client())
     assert result.status == "done" and seen == ["sharper"]
     assert (repo / "harness/prompt.md").read_text() == "v1"
@@ -370,6 +370,15 @@ def test_no_new_best_in_patience_submits_ends_the_session(repo, book):
     assert out["submits"] == 1 + PATIENCE and out["meta_status"] == "stopped"
     assert out["stop_reason"] == f"no new best in the last {PATIENCE} submits"
     assert not out["resumable"]
+
+
+def test_a_submit_that_changed_nothing_does_not_count_toward_patience(repo, book):
+    evals = Evals({"v1": (summary(success=0.6), summary())})
+    steps = [{"prompt.md": "v1"}, {"prompt.md": "meh0"}, {}] + [
+        {"prompt.md": f"meh{i}"} for i in range(1, PATIENCE + 1)]
+    out = session(repo, evals, Meta(*steps), book, n=len(steps))
+    assert out["outcomes"][2] == "no_change"
+    assert out["submits"] == 2 + PATIENCE and out["meta_status"] == "stopped"
 
 
 def test_low_credits_pause_before_the_eval_and_the_session_resumes(repo, book):

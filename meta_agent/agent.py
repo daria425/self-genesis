@@ -4,7 +4,8 @@ A tool loop: the model reads the first message (history + digest), looks at `har
 through file tools, edits it, and calls `submit(note)`. Each submit is scored by an injected
 callback whose result comes back as the tool result, and the conversation continues on top of
 the files as they are, until `max_submits` submits. A submit with no successful
-`write_file`/`edit_file`/`delete_file` since the previous one is refused and not counted (s9). Every file tool is confined to the
+`write_file`/`edit_file`/`delete_file` since the previous one is refused and not counted (s9);
+one whose files match the last submit is answered by the runner but not counted either. Every file tool is confined to the
 harness directory; nothing else on disk can be read or written through them.
 
 When a submit runs out of turns, an injected `on_stuck` can reset the files to the last submit
@@ -164,7 +165,7 @@ class Session:
     when a model call failed."""
 
     status: Literal["done", "stopped", "out_of_turns", "context_full", "error"]
-    notes: tuple[str, ...]  # one per submit, in order
+    notes: tuple[str, ...]  # one per counted submit, in order
     turns: int  # model calls in the whole session
     error: str | None = None
     resets: int = 0  # times the turn budget ran out and the files were reset
@@ -172,7 +173,8 @@ class Session:
 
 Chat = Callable[..., Any]  # chat(messages, **params) -> Completion (frozen.llm.client)
 Validate = Callable[[], str]  # checks harness/ as it is on disk (frozen.runner.check.validate)
-OnSubmit = Callable[[str], tuple[str, bool]]  # note -> (result the model reads, stop the session)
+# note -> (result the model reads, stop the session, counts as a submit: False when nothing changed)
+OnSubmit = Callable[[str], tuple[str, bool, bool]]
 ReadTask = Callable[[str], str]  # task id -> its full run (frozen.runner.digest.read_task)
 OnStuck = Callable[[], str]  # reset the files to the last submit -> what the model is told
 OnTurn = Callable[[list[dict[str, Any]]], None]  # the messages after a turn, e.g. to save them
@@ -279,11 +281,12 @@ def run(first_message: str, client: Chat, files: FileTools, config: Config, on_s
                     if not edited:  # not counted, and the turn budget keeps running
                         result = NOTHING_WRITTEN
                     elif note:
-                        notes.append(note)
-                        since_submit = 0
                         edited = False
-                        log.info("meta agent submit %d after %d turns", len(notes), turn)
-                        result, stop = on_submit(note)
+                        log.info("meta agent submit %d after %d turns", len(notes) + 1, turn)
+                        result, stop, counted = on_submit(note)
+                        if counted:  # an unchanged submit doesn't use the budget or reset turns
+                            notes.append(note)
+                            since_submit = 0
                     else:
                         result = "error: submit needs a note"
                 else:

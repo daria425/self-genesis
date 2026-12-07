@@ -24,7 +24,8 @@ told: no verdict, nothing from the gate).
 - Each submit is appended to `runs/meta/<session>/history.jsonl`, with its diff next to it;
   the first message is saved there too, and `session.json` at the end.
 - Langfuse: one session (`meta-<session>`) holding the Meta Agent trace and every eval.
-- Long runs: a session stops on its own after `PATIENCE` submits without a new best, and pauses
+- Long runs: a session stops on its own after `PATIENCE` submits without a new best (submits
+  that changed nothing don't count, here or in the budget), and pauses
   (resumable with `resume=True`) when credits drop under `MIN_CREDITS` dollars or an eval lost
   more than `MAX_LOST` of its tasks to infra errors or crashes. The Meta Agent's conversation is
   saved after every turn; when a submit runs out of turns, the files go back to the last submit.
@@ -70,7 +71,7 @@ class Pause(Exception):
 
 Evaluate = Callable[[Path, str, str, str, Sequence[str]], dict[str, Any]]
 LoadCheck = Callable[[Path], list[str]]  # repo root -> why the harness doesn't load
-OnSubmit = Callable[[str], tuple[str, bool]]  # note -> (result text for the Meta Agent, stop)
+OnSubmit = Callable[[str], tuple[str, bool, bool]]  # note -> (result text, stop, counts as a submit)
 ReadTask = Callable[[str], str]  # task id -> its full run in the latest scored harness
 # work root, message, session, on_submit, read_task, max_submits -> Session
 Meta = Callable[[Path, str, str, OnSubmit, ReadTask, int], Any]
@@ -416,7 +417,7 @@ def _session(session: str, max_submits: int, repo: Repo, out_dir: Path, runs: Pa
     else:
         event("resumed")
 
-    def on_submit(note: str) -> tuple[str, bool]:
+    def on_submit(note: str) -> tuple[str, bool, bool]:
         k = len(submits) + 1
         record: dict[str, Any] = {"submit": k, "note": note, "runs": {},
                                   "at": datetime.now(UTC).isoformat(timespec="seconds"),
@@ -426,7 +427,7 @@ def _session(session: str, max_submits: int, repo: Repo, out_dir: Path, runs: Pa
         if latest["label"] != "baseline":
             columns[f"previous ({latest['label']})"] = metrics(prev["summary"])
 
-        def finish(outcome: str, reasons: Sequence[str] = ()) -> tuple[str, bool]:
+        def finish(outcome: str, reasons: Sequence[str] = ()) -> tuple[str, bool, bool]:
             record.update(outcome=outcome, reasons=list(reasons))
             if record["changed"]:
                 record["commit"] = repo.commit_all(f"meta {session} submit {k} ({outcome}): "
@@ -443,7 +444,8 @@ def _session(session: str, max_submits: int, repo: Repo, out_dir: Path, runs: Pa
             if outcome == "new_best" and is_perfect(record["train"]):
                 ended["reason"] = ("best is perfect on train (success 1, action_efficiency 1, "
                                    "invalid 0)")
-            elif k - best["submit"] >= PATIENCE:
+            elif sum(s["submit"] > best["submit"] and s["outcome"] != "no_change"
+                     for s in submits) >= PATIENCE:
                 ended["reason"] = f"no new best in the last {PATIENCE} submits"
             stop = bool(ended)
             if stop:
@@ -452,7 +454,7 @@ def _session(session: str, max_submits: int, repo: Repo, out_dir: Path, runs: Pa
             if outcome in ("new_best", "not_best"):
                 tasks = task_lines(cand_train, prev)
                 latest.update(label=f"submit {k}", train=cand_train)
-            return render_result(record, columns, tasks, against), stop
+            return render_result(record, columns, tasks, against), stop, outcome != "no_change"
 
         record["changed"] = repo.changed()
         if not record["changed"]:
@@ -502,7 +504,7 @@ def _session(session: str, max_submits: int, repo: Repo, out_dir: Path, runs: Pa
         tmp.write_text(json.dumps(messages))
         tmp.replace(conversation_path)
 
-    remaining = max_submits - len(submits)
+    remaining = max_submits - sum(s["outcome"] != "no_change" for s in submits)
     more: dict[str, Any] = {"on_stuck": on_stuck, "on_turn": on_turn}
     if resume:
         conversation = json.loads(conversation_path.read_text())
