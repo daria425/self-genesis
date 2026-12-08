@@ -8,7 +8,7 @@ import pytest
 
 from frozen.data.recipes import RecipeBook
 from frozen.runner.episode import TASK_RUNNER_MODEL, TASK_RUNNER_PROVIDER
-from frozen.runner.eval import harness_hash
+from frozen.runner.eval import harness_hash, world_hash
 from frozen.runner.improve import (PATIENCE, Repo, eval_subprocess, find_run, improve_session, lost,
                                    meta_default,
                                    worktree_dir)
@@ -203,12 +203,12 @@ def test_a_perfect_baseline_never_starts_the_meta_agent(repo, book):
 
 
 def test_cached_baselines_are_reused(repo, book):
-    version = harness_hash(repo / "harness")
+    version, world = harness_hash(repo / "harness"), world_hash(repo / "frozen")
     for bucket in ("train", "gate"):
         path = repo / "runs" / f"cached-{bucket}" / f"{bucket}.json"
         path.parent.mkdir(parents=True)
         path.write_text(json.dumps({"run_id": f"cached-{bucket}", "bucket": bucket,
-                                    "harness_hash": version,
+                                    "harness_hash": version, "world_hash": world,
                                     "model": TASK_RUNNER_MODEL, "provider": TASK_RUNNER_PROVIDER,
                                     "summary": {**summary(), "cut_offs": 0},
                                     "results": []}))
@@ -260,20 +260,24 @@ def test_meta_default_wires_the_real_agent(repo):
     assert (repo / "harness/prompt.md").read_text() == "v1"
 
 
-def test_find_run_matches_harness_content_model_and_provider(tmp_path):
+def test_find_run_matches_harness_content_world_model_and_provider(tmp_path):
     q = "qwen/qwen3.7-flash"
-    for run_id, version, model, provider in [("a", "h1", q, "alibaba"), ("b", "h1", "other", "alibaba"),
-                                             ("c", "h2", q, "alibaba"), ("d", "h1", q, "together"),
-                                             ("e", "h1", q, None),  # e: from before the pin
-                                             ("f", "h1", q, "alibaba")]:  # f: from before usage
+    for run_id, version, world, model, provider in [
+            ("a", "h1", "w1", q, "alibaba"), ("b", "h1", "w1", "other", "alibaba"),
+            ("c", "h2", "w1", q, "alibaba"), ("d", "h1", "w1", q, "together"),
+            ("e", "h1", "w1", q, None),  # e: from before the pin
+            ("f", "h1", "w1", q, "alibaba"),  # f: from before usage
+            ("g", "h1", "w2", q, "alibaba"),  # g: same harness, other world
+            ("h", "h1", None, q, "alibaba")]:  # h: from before the world hash
         (tmp_path / run_id).mkdir()
         summary = {} if run_id == "f" else {"cut_offs": 0}
         (tmp_path / run_id / "train.json").write_text(json.dumps(
-            {"run_id": run_id, "harness_hash": version, "model": model, "provider": provider,
-             "summary": summary}))
-    assert find_run("train", "h1", tmp_path, q, "alibaba")["run_id"] == "a"
-    assert find_run("train", "h1", tmp_path, q, "together")["run_id"] == "d"
-    assert find_run("train", "h3", tmp_path) is None
+            {"run_id": run_id, "harness_hash": version, "world_hash": world, "model": model,
+             "provider": provider, "summary": summary}))
+    assert find_run("train", "h1", "w1", tmp_path, q, "alibaba")["run_id"] == "a"
+    assert find_run("train", "h1", "w1", tmp_path, q, "together")["run_id"] == "d"
+    assert find_run("train", "h1", "w3", tmp_path, q, "alibaba") is None
+    assert find_run("train", "h3", "w1", tmp_path) is None
 
 
 def test_eval_subprocess_runs_the_worktrees_script_and_reports_to_the_main_runs(tmp_path):

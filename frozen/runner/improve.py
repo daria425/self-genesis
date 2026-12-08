@@ -16,8 +16,8 @@ told: no verdict, nothing from the gate).
   branches stay. The main working tree must be clean when a session starts, and a session name
   can't be reused.
 - Baselines (train and gate) are taken once, before the Meta Agent starts, and reused from
-  `runs/` when an eval of the same harness content (`harness_hash`) on the same model and
-  provider exists.
+  `runs/` when an eval of the same harness content (`harness_hash`) on the same world
+  (`world_hash`), model and provider exists.
 - Candidate evals and the load check happen in subprocesses in the worktree, because `frozen/`
   imports `harness.agent` and the edited code has to be imported fresh. Eval reports still go to
   the main repo's `runs/`.
@@ -48,7 +48,7 @@ from frozen.runner.check import (data_problems, load_problems, outside_harness, 
                                   validate)
 from frozen.runner.digest import read_task, render, task_lines
 from frozen.runner.episode import TASK_RUNNER_MODEL, TASK_RUNNER_PROVIDER
-from frozen.runner.eval import ROOT, RUNS, harness_hash
+from frozen.runner.eval import ROOT, RUNS, harness_hash, world_hash
 from frozen.runner.gate import decide_best
 
 log = logging.getLogger(__name__)
@@ -191,16 +191,17 @@ def _num(v: Any) -> str:
 
 # --- runs -----------------------------------------------------------------------------
 
-def find_run(bucket: str, version: str, runs: Path = RUNS,
+def find_run(bucket: str, version: str, world: str, runs: Path = RUNS,
              model: str = TASK_RUNNER_MODEL,
              provider: str = TASK_RUNNER_PROVIDER) -> dict[str, Any] | None:
-    """The latest eval of this harness content on this bucket, model and provider, if any.
-    Runs recorded before usage was (no `cut_offs` in the summary) aren't reused, so the
-    baseline column shows the Task Runner's thinking."""
+    """The latest eval of this harness content on this bucket, world, model and provider, if
+    any. Runs recorded before usage was (no `cut_offs` in the summary) aren't reused, so the
+    baseline column shows the Task Runner's thinking; runs from before the world hash was
+    recorded never match."""
     for path in sorted(runs.glob(f"*/{bucket}.json"), reverse=True):
         run = json.loads(path.read_text())
-        if (run.get("harness_hash"), run.get("model"), run.get("provider")) == (
-                version, model, provider) and "cut_offs" in run.get("summary", {}):
+        if (run.get("harness_hash"), run.get("world_hash"), run.get("model"),
+                run.get("provider")) == (version, world, model, provider) and "cut_offs" in run.get("summary", {}):
             return run
     return None
 
@@ -374,10 +375,10 @@ def _session(session: str, max_submits: int, repo: Repo, out_dir: Path, runs: Pa
         base_train, base_gate = (load_run(runs, saved[b], b) for b in ("train", "gate"))
         base_commit = saved["commit"]
     else:
-        version = harness_hash(harness_dir)
+        version, world = harness_hash(harness_dir), world_hash(repo.root / "frozen")
 
         def baseline(bucket: str) -> dict[str, Any]:
-            return find_run(bucket, version, runs) or evaluate(
+            return find_run(bucket, version, world, runs) or evaluate(
                 repo.root, bucket, f"{session}-baseline-{bucket}", lf_session, ["baseline"])
 
         base_train, base_gate = both(baseline)

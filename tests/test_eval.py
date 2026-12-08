@@ -2,7 +2,7 @@ import json
 import threading
 
 from frozen.llm.client import Completion
-from frozen.runner.eval import infra_ids, run_eval, summarize
+from frozen.runner.eval import infra_ids, run_eval, summarize, world_hash
 from frozen.tasks.tasks import load
 
 
@@ -98,3 +98,16 @@ def test_infra_errors_are_played_once_more_and_the_second_result_counts(tmp_path
     assert sorted(out["rerun"]) == sorted(s.id for s in specs)
     assert out["summary"]["excluded"] == 0 and out["summary"]["statuses"] == {"done": n}
     assert json.loads((tmp_path / "r" / "train.json").read_text())["rerun"] == out["rerun"]
+
+
+def test_world_hash_follows_what_scores_a_run_and_ignores_the_runner(tmp_path):
+    for d in ("sim", "runner"):
+        (tmp_path / d).mkdir()
+        (tmp_path / d / "x.py").write_text("v1")
+    (tmp_path / "sim" / "__pycache__").mkdir()
+    before = world_hash(tmp_path)
+    (tmp_path / "runner" / "x.py").write_text("v2")
+    (tmp_path / "sim" / "__pycache__" / "x.pyc").write_text("junk")
+    assert world_hash(tmp_path) == before
+    (tmp_path / "sim" / "x.py").write_text("v2")
+    assert world_hash(tmp_path) != before

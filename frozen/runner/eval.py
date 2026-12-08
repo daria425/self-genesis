@@ -39,16 +39,31 @@ RUNS = ROOT / "runs"
 HARNESS_DIR = ROOT / "harness"
 
 
-def harness_hash(root: Path = HARNESS_DIR) -> str:
-    """Content hash of every file under `root` (paths and bytes), caches ignored.
+FROZEN_DIR = ROOT / "frozen"
+WORLD = ("data", "grader", "sim", "solver", "tasks")  # what decides a run's score; runner/llm don't
 
-    Identifies a harness version whether or not it's committed, so a baseline eval can be
-    reused for the same harness.
-    """
+
+def content_hash(paths: Sequence[Path], root: Path) -> str:
+    """Hash of every file under `paths` (paths relative to `root`, and bytes), caches ignored."""
     h = hashlib.sha256()
-    for path in sorted(p for p in root.rglob("*") if p.is_file() and "__pycache__" not in p.parts):
+    files = sorted(p for d in paths if d.exists() for p in d.rglob("*")
+                   if p.is_file() and "__pycache__" not in p.parts)
+    for path in files:
         h.update(str(path.relative_to(root)).encode() + b"\0" + path.read_bytes() + b"\0")
     return h.hexdigest()[:16]
+
+
+def harness_hash(root: Path = HARNESS_DIR) -> str:
+    """Content hash of `root`. Identifies a harness version whether or not it's committed, so
+    a baseline eval can be reused for the same harness."""
+    return content_hash([root], root)
+
+
+def world_hash(root: Path = FROZEN_DIR) -> str:
+    """Content hash of the parts of `frozen/` that decide a score: recipes, sim, grader,
+    solver, tasks. A cached eval is only reused on the same world (ADR-0014 changed the sim's
+    messages, and a pre-change baseline must not stand in for a new one)."""
+    return content_hash([root / d for d in WORLD], root)
 
 
 def _round(x: float | None) -> float | None:
@@ -144,7 +159,7 @@ def run_eval(
     tags: Sequence[str] = (),
 ) -> dict[str, Any]:
     """Run every task in `bucket`; write and return
-    `{run_id, bucket, model, provider, harness_hash, session_id, summary, results}`.
+    `{run_id, bucket, model, provider, harness_hash, world_hash, session_id, summary, results}`.
 
     The Langfuse session defaults to the run id; the improvement loop passes its own so an
     iteration's evals sit together.
@@ -157,7 +172,7 @@ def run_eval(
     client.check_supported({**request_params(harness), "model": model, "provider": provider})
     run_id = run_id or datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
     session_id = session_id or run_id
-    version = harness_hash()
+    version, world = harness_hash(), world_hash()
     specs = load(bucket)
     workers = workers or len(specs)  # every task at once: an eval lasts about its longest episode
     log.info("eval %s: %d %s tasks, model %s on %s, %d workers",
@@ -178,7 +193,7 @@ def run_eval(
     get_client().flush()
 
     out = {"run_id": run_id, "bucket": bucket, "model": model, "provider": provider,
-           "harness_hash": version,
+           "harness_hash": version, "world_hash": world,
            "session_id": session_id,
            "summary": summarize(results), "rerun": rerun, "results": results}
     path = out_dir / run_id / f"{bucket}.json"
