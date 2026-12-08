@@ -15,3 +15,4 @@
 | [0011](0011-meta-agent-model.md) | Meta Agent on qwen3.7-flash, Task Runner on lfm-3-1.7b | accepted | 2026-12-04 |
 | [0012](0012-meta-agent-reads-solved-tasks.md) | Meta Agent reads solved tasks for wasted actions | proposed | 2026-12-07 |
 | [0013](0013-long-runs-on-hetzner-vps.md) | Long runs on a Hetzner VPS | accepted | 2026-12-07 |
+| [0014](0014-get-recipe-labels-calls.md) | get_recipe lines start with the call that uses them | accepted | 2026-12-08 |

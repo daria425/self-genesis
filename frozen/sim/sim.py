@@ -74,14 +74,31 @@ def describe_ingredient(ing: Ingredient) -> str:
 
 
 def describe_recipe(r: Recipe) -> str:
-    """One line, e.g. 'stick: 2 x any planks -> 4 stick [craft, no table]'."""
+    """One line that starts with the call that uses it, e.g.
+    'craft recipe id stick: 2 x any planks (...) -> 4 stick (no table)' or
+    'smelt iron_ore: 1 x iron_ore -> 1 iron_ingot (needs fuel)'.
+
+    Craft lines name the recipe id, because craft() takes one; smelt lines name the input,
+    because smelt() takes the item. Without the label, ids like dye_light_gray_wool read
+    as item names.
+    """
     parts = ", ".join(
         f"{i.qty} x {describe_ingredient(i)}" for i in r.ingredients)
     if r.kind == "smelt":
-        where = "smelt"
+        source = r.ingredients[0].any_of
+        call = f"smelt {source[0]}" if len(source) == 1 else "smelt one input"
+        where = "needs fuel"
     else:
-        where = "craft, needs table" if r.needs_table else "craft, no table"
-    return f"{r.id}: {parts} -> {r.count} {r.output} [{where}]"
+        call = f"craft recipe id {r.id}"
+        where = "needs table" if r.needs_table else "no table"
+    return f"{call}: {parts} -> {r.count} {r.output} ({where})"
+
+
+def describe_routes(recipes: list[Recipe]) -> str:
+    """'can be made 2 ways:' and one '  - ' line per recipe."""
+    ways = "1 way" if len(recipes) == 1 else f"{len(recipes)} ways"
+    lines = "\n".join("  - " + describe_recipe(r) for r in recipes)
+    return f"can be made {ways}:\n{lines}"
 
 
 # --- structured data (journal/0007) ----------------------------------------------
@@ -186,15 +203,13 @@ def _get_recipe(_w: _Work, book: RecipeBook, item: str) -> Outcome:
     if recipes and item in book.raw_items:  # a storage-loop item: gatherable, and has recipes
         needed = TOOL_RULES.get(item)
         tool = f"needs {needed} or better" if needed else "no tool needed"
-        lines = "\n".join("  " + describe_recipe(r) for r in recipes)
         data = {"item": item, "raw": True, "min_pickaxe": needed,
                 "recipes": [recipe_data(r) for r in recipes]}
         return True, (f"{item}: a raw resource, gather it ({tool}); "
-                      f"also {len(recipes)} recipe(s)\n{lines}"), data
+                      f"also {describe_routes(recipes)}"), data
     if recipes:
-        lines = "\n".join("  " + describe_recipe(r) for r in recipes)
         data = {"item": item, "raw": False, "recipes": [recipe_data(r) for r in recipes]}
-        return True, f"{item}: {len(recipes)} recipe(s)\n{lines}", data
+        return True, f"{item} {describe_routes(recipes)}", data
     if item in book.raw_items:
         needed = TOOL_RULES.get(item)
         tool = f"needs {needed} or better" if needed else "no tool needed"

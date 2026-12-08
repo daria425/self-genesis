@@ -17,8 +17,23 @@ def test_get_recipe_lists_every_route_with_ids_and_costs_a_step(book):
     ids = {rec["id"] for rec in r.data["recipes"]}
     assert r.ok and sim.steps == 1
     assert {"iron_ingot_from_nuggets", "iron_ingot_from_smelting_iron_ore"} <= ids
-    line = "iron_ingot_from_nuggets: 9 x iron_nugget -> 1 iron_ingot [craft, needs table]"
-    assert line in r.message
+    assert r.message.startswith("iron_ingot can be made 5 ways:\n")
+    craft = "  - craft recipe id iron_ingot_from_nuggets: 9 x iron_nugget -> 1 iron_ingot (needs table)"
+    smelt = "  - smelt iron_ore: 1 x iron_ore -> 1 iron_ingot (needs fuel)"
+    assert craft in r.message and smelt in r.message
+    # the smelt line names the input smelt() takes, never the recipe id craft() would reject
+    assert "iron_ingot_from_smelting_iron_ore" not in r.message
+
+
+def test_get_recipe_labels_an_id_that_looks_like_an_item(book):
+    # dye_light_gray_wool is not an item; unlabelled, lfm passed it to get_recipe (s15)
+    r = Sim(book).get_recipe("light_gray_wool")
+    assert r.message.startswith("light_gray_wool can be made 1 way:\n  - craft recipe id dye_light_gray_wool: ")
+
+
+def test_get_recipe_smelt_with_several_inputs_says_one_input(book):
+    r = Sim(book).get_recipe("glass")
+    assert "  - smelt one input: 1 x any smelts_to_glass (sand|red_sand) -> 1 glass (needs fuel)" in r.message
 
 
 @pytest.mark.parametrize(

@@ -98,7 +98,22 @@ One session is one conversation. Every submit is scored and the result comes bac
 
 - **s13:** with thinking visible, the Meta Agent's own note says it shortened the prompt "to reduce cut-off risk", and it moved recipe parsing into a code tool. Cut-offs fell to 0–1 per eval. A new failure took their place: on the hardest tasks, after ~70 calls, lfm ended with a text "status update" instead of an action. Its best held-back was 0.42 (3 submits).
 - **A crash is the Meta Agent's mistake, not ours:** one s13 submit raised a `NameError` on every task, and the runner treated that like a provider outage and paused. Now a crashing harness is scored as failed runs, with the error and line shown to the Meta Agent.
-- **s14:** text-only replies got their own name and count, like cut-offs. In its very first submit, the Meta Agent added recovery: when lfm gets cut off or replies with text, re-ask for one tool call. That's the lever we had kept as a possible hint. It found it unprompted. Best: **training 0.93, held-back 0.89**, the best lfm result so far, at about $0.80 per submit. From submit 5 on, no run ended without an action.
+- **s14:** text-only replies got their own name and count, like cut-offs. In its very first submit, the Meta Agent added recovery: when lfm replies with text instead of an action, re-ask for one tool call (cut-offs aren't covered; see below). That's the lever we had kept as a possible hint. It found it unprompted. Best: **training 0.93, held-back 0.89**, the best lfm result so far, at about $0.80 per submit. From submit 5 on, no run ended without an action.
+- **How s14's recovery works:** the bare harness ends a run as soon as lfm's reply has no usable tool call. s14's Meta Agent changed that: if lfm replied with text instead, the harness keeps the reply, tells lfm "respond with exactly one tool call", and asks again, up to 3 times in a row. The count resets after every real action. A cut-off reply holds only reasoning and no text, so it isn't re-asked and still ends the run. Cut-offs are rare now (2 of ~245 runs in five repeat evals of s14's best), so this gap costs little.
+
+```mermaid
+flowchart TD
+    A[Ask lfm for its next move] --> B{Reply has a usable tool call?}
+    B -- yes --> C{done?}
+    C -- yes --> E[Run ends: done]
+    C -- no --> D[Do the action in the sim, reset retry count]
+    D --> A
+    B -- no --> F{Reply has text and fewer than 3 retries?}
+    F -- "no (bare harness always lands here)" --> G[Run ends: unparseable]
+    F -- yes --> H["Add the reply, plus 'respond with exactly one tool call'"]
+    H --> A
+```
+
 - **What's still flat:** action efficiency stays around 0.6–0.7. lfm now finishes almost every task, but not with tight plans. At this level, submits differ by one task out of 30, which is noise.
 
 ## Next
