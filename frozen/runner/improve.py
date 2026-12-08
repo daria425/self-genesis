@@ -318,6 +318,10 @@ def improve_session(
         raise RuntimeError(f"working tree not clean: {main.changed()[:5]}")
     if (left := credits()) < MIN_CREDITS:
         raise RuntimeError(f"only ${left:.2f} of OpenRouter credits left (minimum ${MIN_CREDITS})")
+    try:  # every submit is a commit: fail before spending anything (s15–s17 died on this)
+        main.git("var", "GIT_COMMITTER_IDENT")
+    except subprocess.CalledProcessError as e:
+        raise RuntimeError("git can't commit here: set user.name and user.email") from e
     out_dir, work, branch = runs / "meta" / session, worktree_dir(root, session), f"meta/{session}"
     if resume:
         if not main.has_branch(branch) or not (out_dir / CONVERSATION).exists():
