@@ -91,31 +91,32 @@ def test_render_shows_every_task_with_plan_metrics_and_run(book):
     assert "### torch · runner crashed, not scored" in text and "SolverError: stuck" in text
 
 
-def scored(task_id, success, eff, invalid, excluded=False):
+def scored(task_id, success, eff, invalid, excluded=False, waste=0):
     return {"id": task_id, "report": {"grade": {"success": success, "action_efficiency": eff,
-                                                "invalid_actions": invalid, "excluded": excluded}}}
+                                                "invalid_actions": invalid, "waste": waste,
+                                                "excluded": excluded}}}
 
 
 def test_task_lines_mark_changes_success_first():
     prev = {"results": [scored("torch", False, None, 5), scored("cake", True, 0.9, 0),
-                        scored("lead", True, 0.8, 2), scored("lantern", True, 0.8, 4),
+                        scored("lead", True, 0.8, 2, waste=3), scored("lantern", True, 0.8, 4),
                         scored("beacon", True, 1.0, 0), scored("smoker", True, 0.5, 1)]}
     run = {"results": [scored("torch", True, 0.6, 3), scored("cake", False, None, 7),
-                       scored("lead", True, 0.7, 0), scored("lantern", True, 0.8, 1),
+                       scored("lead", True, 0.7, 0, waste=1), scored("lantern", True, 0.8, 1),
                        scored("beacon", True, 1.0, 0), {"id": "smoker", "crash": "boom"}]}
     lines = [" ".join(line.split()) for line in task_lines(run, prev)]
-    assert lines == ["torch ✗ → ✓ eff – → 0.6 invalid 5 → 3 ← better",
-                     "cake ✓ → ✗ eff 0.9 → – invalid 0 → 7 ← worse",
-                     "lead ✓ → ✓ eff 0.8 → 0.7 invalid 2 → 0 ← worse",  # efficiency before invalid
-                     "lantern ✓ → ✓ eff 0.8 → 0.8 invalid 4 → 1 ← better",
-                     "beacon ✓ → ✓ eff 1.0 → 1.0 invalid 0 → 0",
+    assert lines == ["torch ✗ → ✓ eff – → 0.6 invalid 5 → 3 waste 0 → 0 ← better",
+                     "cake ✓ → ✗ eff 0.9 → – invalid 0 → 7 waste 0 → 0 ← worse",
+                     "lead ✓ → ✓ eff 0.8 → 0.7 invalid 2 → 0 waste 3 → 1 ← worse",  # efficiency before invalid
+                     "lantern ✓ → ✓ eff 0.8 → 0.8 invalid 4 → 1 waste 0 → 0 ← better",
+                     "beacon ✓ → ✓ eff 1.0 → 1.0 invalid 0 → 0 waste 0 → 0",
                      "smoker not scored (runner crashed)"]
 
 
 def test_task_lines_without_a_comparable_previous_show_this_run_only():
     prev = {"results": [scored("torch", True, 0.9, 0, excluded=True)]}
     run = {"results": [scored("torch", True, 0.7, 1)]}
-    assert " ".join(task_lines(run, prev)[0].split()) == "torch ✓ eff 0.7 invalid 1"
+    assert " ".join(task_lines(run, prev)[0].split()) == "torch ✓ eff 0.7 invalid 1 waste 0"
 
 
 def test_task_lines_show_calls_and_cut_offs_when_recorded():
@@ -127,7 +128,7 @@ def test_task_lines_show_calls_and_cut_offs_when_recorded():
     prev = {"results": [scored("torch", False, None, 0)]}  # recorded before usage was
     run = {"results": [used("torch", 40, 1)]}
     assert " ".join(task_lines(run, prev)[0].split()) == \
-        "torch ✗ → ✗ eff – → – invalid 0 → 0 calls – → 40 reasoning – → 9000 cut off – → 1"
+        "torch ✗ → ✗ eff – → – invalid 0 → 0 waste 0 → 0 calls – → 40 reasoning – → 9000 cut off – → 1"
 
 
 def test_read_task_finds_one_task_or_lists_the_ids(book):

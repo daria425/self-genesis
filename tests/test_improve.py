@@ -137,7 +137,8 @@ def test_submits_build_on_each_other_and_best_tracks_the_strongest(repo, book):
 
 def task(success, eff, invalid):
     return [{"id": "torch", "report": {"grade": {"success": success, "action_efficiency": eff,
-                                                 "invalid_actions": invalid, "excluded": False}}}]
+                                                 "invalid_actions": invalid, "waste": 0,
+                                                 "excluded": False}}}]
 
 
 def test_results_compare_with_baseline_and_previous_and_read_task_follows(repo, book):
@@ -148,11 +149,11 @@ def test_results_compare_with_baseline_and_previous_and_read_task_follows(repo, 
     session(repo, evals, meta, book)
     first, second = ([" ".join(line.split()) for line in r.splitlines()] for r in meta.results)
     assert first[2] == "training baseline this" and "per task, against baseline:" in first
-    assert "torch ✓ eff 0.5 invalid 2" in first
+    assert "torch ✓ eff 0.5 invalid 2 waste 0" in first
     assert second[2] == "training baseline previous (submit 1) this"
     assert second[3] == "success 0.5 0.6 0.55"
     assert "per task, against submit 1:" in second
-    assert "torch ✓ → ✓ eff 0.5 → 0.8 invalid 2 → 2 ← better" in second
+    assert "torch ✓ → ✓ eff 0.5 → 0.8 invalid 2 → 2 waste 0 → 0 ← better" in second
     # read_task looks at the latest scored harness: unknown ids list that run's tasks
     assert "torch" in meta.read_task("nope")
 

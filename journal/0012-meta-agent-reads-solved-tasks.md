@@ -1,7 +1,7 @@
 # ADR-0012: Meta Agent reads solved tasks for wasted actions
 
 **Date**: 2026-12-07
-**Status**: proposed
+**Status**: accepted (2026-12-09)
 **Deciders**: Daria, Claude
 
 ## Context
@@ -11,6 +11,8 @@ In s14 success reached 0.93 but action efficiency stayed ~0.6–0.7. All 8 of th
 ## Decision
 
 Change the `read_task` guidance in `meta_agent/prompt.md`: once most tasks pass, also read solved tasks with low `action_efficiency` and look for failed actions and over-gathering. Only the guidance changes; tools, results and the best rule stay as they are.
+
+**Revised 2026-12-09:** each task's result line also shows `waste` (raw items gathered beyond the optimum) next to invalid actions, so both kinds of excess show without a `read_task`. Runs as one arm with `run_tests` (ADR-0017), after the scale baseline was stopped early (s18–s22).
 
 ## Alternatives Considered
 
