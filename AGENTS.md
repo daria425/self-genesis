@@ -109,7 +109,7 @@ This is a collaboration, not a hand-the-keys-over build.
 ## Tech details
 
 - Language: Python. `uv` for packages, `pytest` for tests.
-- Model access: OpenRouter, with one pinned provider per model. A deliberately small, fast, open-weight model (so it can be LoRA-tuned later): `liquid/lfm-3-1.7b` on Liquid for the Task Runner since 2026-12-02 (qwen3.7-flash before; see `journal/0008`). The Meta Agent runs `qwen/qwen3.7-flash` on Alibaba since 2026-12-04 (`journal/0011`).
+- Model access: OpenRouter, with one pinned provider per model. A deliberately small, fast, open-weight model (so it can be LoRA-tuned later): `liquid/lfm-3-1.7b` for the Task Runner since 2026-12-02 (qwen3.7-flash before; see `journal/0008`), on Liquid until 2026-12-09 and on our own vLLM server since (`journal/0016`). The Meta Agent runs `qwen/qwen3.7-flash` on Alibaba since 2026-12-04 (`journal/0011`).
 - Recipe data: a vendored snapshot of misode/mcmeta, normalised into our own format (see `journal/0001`). Accuracy to real Minecraft is not the priority.
   - https://github.com/misode/mcmeta/tree/data-json/data/minecraft/recipe
 - Solver: ILP via `pulp`, solved with HiGHS (`highspy`) (see `journal/0003`).
@@ -138,3 +138,15 @@ Long Meta Agent sessions run on a Hetzner VPS (CPX22: 2 vCPU, 4 GB, Ubuntu 26.04
   ```
 - **Results** (gitignored, so rsync; from the laptop): `rsync -az genesis@<server-ip>:self-genesis/runs/ ~/projects/self-genesis/runs/`
 - **Disk:** ~45 MB of `runs/` per session against ~70 GB free. Once results are pulled back, old `runs/` folders and finished session worktrees can be deleted on the box.
+
+## Task Runner GPU (RunPod)
+
+Since 2026-12-09 the Task Runner runs on our own vLLM server instead of Liquid via OpenRouter (provider `self`, ADR-0016). The Meta Agent stays on OpenRouter. The Hetzner box remains the orchestrator. The GPU pod only serves the model.
+
+- **Pods are rented per batch, not kept.** A pod holds its GPU only while it runs. A stopped pod can only restart on its own host, and that host's GPU is often taken (`not enough free GPUs on the host machine`). So: create a pod at the start of a batch, delete it at the end. With no volume, every pod boots in ~13 min (image + model download), so start it before anything else.
+- **Pod settings:** image `vllm/vllm-openai:v0.34.0`, the arguments in `scripts/serve_lfm.sh` (the script is the source of truth), env `VLLM_API_KEY` = `TASK_RUNNER_KEY` from `.env`, port `8000/http`, 30 GB disk, one RTX 4090. Secure cloud is $0.89/h, Community $0.34/h when it has stock (it often doesn't).
+- **Keep the same card** across runs we compare: the parity probe runs on an RTX 4090, so the scale baseline should too.
+- **After creating:** set `TASK_RUNNER_URL=https://<pod id>-8000.proxy.runpod.net/v1` in `.env` (and in the box's `.env` for sessions there), and wait until `/v1/models` answers before starting evals.
+- **Sessions and evals use the pod by default** (`TASK_RUNNER_PROVIDER = "self"` in `frozen/runner/episode.py`), so no pod means every eval fails its preflight. `scripts/eval.py --provider liquid` still runs on Liquid.
+- **Langfuse:** on the Core plan, 100k units a month are included, then $8 per 100k, and a session is ~33k units. Long runs set `LANGFUSE_SAMPLE_RATE=0.1` in the box's `.env`. Nothing reads from Langfuse: every reasoning, action and grade is in `runs/`.
+- **Results aren't comparable across providers.** Liquid-served and self-served runs are separate arms, and cached evals never cross providers.

@@ -1,7 +1,7 @@
 # ADR-0015: A baseline at scale on the fixed world
 
 **Date**: 2026-12-09
-**Status**: proposed
+**Status**: accepted (revised 2026-12-09: 10 sessions, 2 at a time, Task Runner on our own GPU)
 **Deciders**: Daria, Claude
 
 ## Context
@@ -32,6 +32,15 @@ Each run already carries the runner's `status` (`done`, `step_cap`, `unparseable
 | crashed / timeout / stopped | runner status |
 
 It lives in `scripts/` and reads `runs/`, so it changes nothing the Meta Agent sees. The Meta Agent already sees each run's status in its digest and `read_task`. Whether its submit results should show the split is a separate experiment.
+
+### Revision 2026-12-09
+
+The Task Runner now runs on our own vLLM pod (ADR-0016). That removes Liquid's rate limits and most of the cost, so:
+
+- **10 sessions, s18–s27, 2 at a time** on the box. Two sessions need about 1.3 GB of the box's 3.2 GB free.
+- **Cost:** the pod for about 10 h at $0.89/h (about $9), plus qwen at about $1–2 per session (about $15–20).
+- **Langfuse** samples 10% of traces (`LANGFUSE_SAMPLE_RATE=0.1`). A session is about 33k units, so 10 sessions (~330k) would cost about $26 over the Core plan's included 100k a month. Everything is in `runs/` anyway.
+- Alternative 2 below (parallel) is now the plan. Its reason against was Liquid's rate limit, which no longer applies.
 
 ## Alternatives Considered
 

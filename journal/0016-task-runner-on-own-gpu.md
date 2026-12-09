@@ -1,7 +1,7 @@
 # ADR-0016: Task Runner served on our own GPU
 
 **Date**: 2026-12-09
-**Status**: proposed (accepted once the parity probe passes)
+**Status**: accepted 2026-12-09 (parity probe below)
 **Deciders**: Daria, Claude
 
 ## Context
@@ -32,6 +32,24 @@ Things the probe settles:
 - **Thinking history.** The template drops earlier turns' reasoning unless `preserve_thinking=True`. We think Liquid serves the same template, and the probe checks that.
 - ~~`--trust-remote-code`~~ settled 2026-12-09: the pod (RunPod, vLLM 0.34.0) loads and serves LFM3 without it, so it's left out and no code from the model repo runs. The key is passed as `VLLM_API_KEY`, not `--api-key`, so it doesn't show in the pod's settings. The pod's arguments match `scripts/serve_lfm.sh`.
 - ~~Reasoning tokens~~ settled 2026-12-09: vLLM reports `completion_tokens_details.reasoning_tokens`, and thinking comes back in `reasoning`.
+
+### Parity probe result (2026-12-09)
+
+Pod: RTX 4090, Secure cloud, vLLM 0.34.0. Success on the pod matches Liquid within noise:
+
+| run | train success | held-back success | reasoning per call (train / held-back) |
+| --- | --- | --- | --- |
+| Liquid, bare r1 | 0.267 | 0.211 | 1469 / 1440 |
+| Liquid, bare r2 | (stopped) | 0.167 | – / 1395 |
+| pod, bare r1 | 0.333 | 0.211 | 1614 / 1529 |
+| pod, bare r2 | 0.233 | 0.105 | 1666 / 1745 |
+| pod, `best/s17` r1 | 0.933 | 0.895 | 1426 / 1257 |
+| pod, `best/s17` r2 | 0.900 | 0.895 | 1207 / 1138 |
+
+- s17's harness scored 0.933 / 0.947 in its own session on Liquid (old world). On the pod it gets 0.90–0.93 / 0.895.
+- **The one difference:** on the bare harness, lfm reasons about 10–15% more per call on the pod (1529–1745 tokens against 1395–1469). Sampling defaults are the likely cause (vLLM reads the model's `generation_config.json`), but this wasn't pinned down. It doesn't move success.
+- The pod ran with 0 rate-limit retries. Liquid's bare r2 pair needed about 700 retries over 2 h, so we stopped Liquid's remaining runs (bare r2 train, `best/s17` ×2).
+- Since ADR-0014 already started a new baseline, we use parity as a sanity check, not a gate.
 
 ## Alternatives Considered
 

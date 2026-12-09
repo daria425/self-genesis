@@ -42,7 +42,7 @@ log = logging.getLogger(__name__)
 # not its model, or the Meta Agent could swap in a stronger one. The provider is pinned too, so
 # speed and behaviour don't change with OpenRouter's routing. Scripts may override both for dev.
 TASK_RUNNER_MODEL = "liquid/lfm-3-1.7b"
-TASK_RUNNER_PROVIDER = "liquid"  # OpenRouter provider slug
+TASK_RUNNER_PROVIDER = "self"  # our own vLLM server (ADR-0016); "liquid" = Liquid via OpenRouter
 
 # Statuses the harness may report that need no evidence: they don't change scoring.
 SELF_REPORTED = frozenset({"done", "unparseable"})

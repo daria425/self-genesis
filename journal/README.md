@@ -16,5 +16,5 @@
 | [0012](0012-meta-agent-reads-solved-tasks.md) | Meta Agent reads solved tasks for wasted actions | proposed | 2026-12-07 |
 | [0013](0013-long-runs-on-hetzner-vps.md) | Long runs on a Hetzner VPS | accepted | 2026-12-07 |
 | [0014](0014-get-recipe-labels-calls.md) | get_recipe lines start with the call that uses them | accepted | 2026-12-08 |
-| [0015](0015-baseline-at-scale.md) | A baseline at scale on the fixed world | proposed | 2026-12-09 |
-| [0016](0016-task-runner-on-own-gpu.md) | Task Runner served on our own GPU | proposed | 2026-12-09 |
+| [0015](0015-baseline-at-scale.md) | A baseline at scale on the fixed world | accepted | 2026-12-09 |
+| [0016](0016-task-runner-on-own-gpu.md) | Task Runner served on our own GPU | accepted | 2026-12-09 |
