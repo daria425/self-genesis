@@ -30,7 +30,8 @@ Things the probe settles:
 - **Reasoning tokens.** We don't know whether vLLM reports `completion_tokens_details.reasoning_tokens`. If it doesn't, the Meta Agent's "reasoning per call" would read 0, and we need another count.
 - **`reasoning_effort`.** LFM3's template likely ignores it, as on Liquid (where it made no difference, see README).
 - **Thinking history.** The template drops earlier turns' reasoning unless `preserve_thinking=True`. We think Liquid serves the same template, and the probe checks that.
-- **`--trust-remote-code`.** It's in Liquid's guide. Read the checkpoint's code before enabling it, or try without it, since 0.34's support is native.
+- ~~`--trust-remote-code`~~ settled 2026-12-09: the pod (RunPod, vLLM 0.34.0) loads and serves LFM3 without it, so it's left out and no code from the model repo runs. The key is passed as `VLLM_API_KEY`, not `--api-key`, so it doesn't show in the pod's settings. The pod's arguments match `scripts/serve_lfm.sh`.
+- ~~Reasoning tokens~~ settled 2026-12-09: vLLM reports `completion_tokens_details.reasoning_tokens`, and thinking comes back in `reasoning`.
 
 ## Alternatives Considered
 
