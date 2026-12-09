@@ -1,7 +1,7 @@
 # ADR-0018: A training task pool and two changed worlds
 
 **Date**: 2026-12-09
-**Status**: proposed
+**Status**: accepted (2026-12-09)
 **Deciders**: Daria, Claude
 
 ## Context

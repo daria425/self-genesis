@@ -26,6 +26,8 @@ timeline
         s15–s17 : identical to s14 : 0.89–0.95, so s14 was typical, not lucky
     section world fix
         ADR-0014 : get_recipe labels recipe ids : earlier results not comparable
+    section lfm on our own GPU, same setup repeated
+        s18–s22 : Task Runner served on our own GPU : 0.63–1.0, every best a prompt rewrite
 ```
 
 ## Takeaways for self-improving systems so far
@@ -155,9 +157,32 @@ flowchart TD
 - On the bare harness, crafting or smelting with the wrong kind of name dropped from 29 to 10 per eval.
 - Everything above ran on the old wording, so the next sessions start a new baseline.
 
+**Our own GPU for the Task Runner**
+
+- Liquid's shared endpoint kept rate-limiting us, so lfm now runs on a rented GPU (one RTX 4090) that serves only us. Success matched Liquid's on the same harnesses; lfm thinks ~10–15% more per call there.
+- Results from Liquid and from our own GPU are kept as separate arms and never compared directly.
+
+**A baseline at scale (s18–s22)**
+
+Same setup as s14–s17, on the fixed world and our own GPU. We planned ten sessions and stopped after five to move on to the next experiment.
+
+| session | how it ended                    | best training (success / efficiency) | best held-back (success / efficiency) | code changes it tried                              |
+| ------- | ------------------------------- | ------------------------------------ | ------------------------------------- | -------------------------------------------------- |
+| s18     | paused at submit 2 (our bug)    | 0.83 / 0.67                          | 0.74 / 0.60                           | history trimming (broke every request)             |
+| s19     | all 8 submits                   | 0.97 / 0.77                          | 0.95 / 0.68                           | a scratchpad of known recipes                      |
+| s20     | 5 submits without a new best    | 0.93 / 0.71                          | 1.00 / 0.67                           | an inventory tracker                               |
+| s21     | stopped by us at submit 4       | 0.87 / 0.64                          | 0.63 / 0.56                           | none                                               |
+| s22     | stopped by us at submit 6       | 0.73 / 0.68                          | 0.79 / 0.57                           | fact extraction; skipping "bad" actions (→ 0.0)    |
+
+- **Every best was a prompt rewrite.** All five sessions tried code, and none of it won. The closest was s20's inventory tracker: the best efficiency of any submit (0.79 training, 0.82 held-back), but it lost a task, so it wasn't picked.
+- **No session wrote the retry fix** this time (two of four did in s14–s17). Fewer text replies on the fixed world may have removed the reason, but we haven't checked.
+- **The spread is wide:** held-back 0.63–1.0 from the same setup. A new setup has to clear that range, not one session, before we call it better.
+- **Efficiency stays at 0.64–0.77 training.** That's the number the next experiment targets.
+
 ## Next
 
-- **Efficiency:** the success ceiling is nearly reached; plans aren't getting tighter.
-- **A baseline at scale:** five or more lfm + qwen sessions on the fixed world, each best re-evaluated, so later setups are compared on spreads rather than single runs.
+- **Efficiency (running, s28–s31):** the Meta Agent now sees wasted raw materials per task and is asked to read solved tasks with low efficiency, not just failing ones.
+- **Changed worlds:** the same tasks with renamed items, and with changed rules, to test whether a harness's gains transfer or just fit this one world.
+- **Training lfm itself:** move the best harness's habits into lfm's weights (LoRA), trained on tasks outside the eval.
 - **Frontier Meta Agent:** swap only the improver and compare against that baseline.
 - **Longer runs:** memory or compaction for the Meta Agent's growing context.
