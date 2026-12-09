@@ -1,0 +1,4266 @@
+{
+  "seed": 20261209,
+  "per_family": 8,
+  "tasks": [
+    {
+      "id": "amethyst_block",
+      "target": "amethyst_block",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:5-9"
+      ]
+    },
+    {
+      "id": "cherry_wood",
+      "target": "cherry_wood",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:5-9"
+      ]
+    },
+    {
+      "id": "clay",
+      "target": "clay",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:5-9"
+      ]
+    },
+    {
+      "id": "coarse_dirt",
+      "target": "coarse_dirt",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:5-9"
+      ]
+    },
+    {
+      "id": "dark_oak_wood",
+      "target": "dark_oak_wood",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:5-9"
+      ]
+    },
+    {
+      "id": "dripstone_block",
+      "target": "dripstone_block",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:5-9"
+      ]
+    },
+    {
+      "id": "end_stone_bricks",
+      "target": "end_stone_bricks",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:5-9"
+      ]
+    },
+    {
+      "id": "fermented_spider_eye",
+      "target": "fermented_spider_eye",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:5-9"
+      ]
+    },
+    {
+      "id": "honey_block",
+      "target": "honey_block",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:5-9"
+      ]
+    },
+    {
+      "id": "honeycomb_block",
+      "target": "honeycomb_block",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:5-9"
+      ]
+    },
+    {
+      "id": "leather",
+      "target": "leather",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:5-9"
+      ]
+    },
+    {
+      "id": "loom",
+      "target": "loom",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:5-9",
+        "tag"
+      ]
+    },
+    {
+      "id": "mangrove_wood",
+      "target": "mangrove_wood",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:5-9"
+      ]
+    },
+    {
+      "id": "oak_wood",
+      "target": "oak_wood",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:5-9"
+      ]
+    },
+    {
+      "id": "pale_oak_wood",
+      "target": "pale_oak_wood",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:5-9"
+      ]
+    },
+    {
+      "id": "polished_basalt",
+      "target": "polished_basalt",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:5-9"
+      ]
+    },
+    {
+      "id": "polished_cinnabar",
+      "target": "polished_cinnabar",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:5-9"
+      ]
+    },
+    {
+      "id": "polished_tuff",
+      "target": "polished_tuff",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:5-9"
+      ]
+    },
+    {
+      "id": "pumpkin_pie",
+      "target": "pumpkin_pie",
+      "start": {
+        "sugar": 1
+      },
+      "bucket": "pool",
+      "tags": [
+        "band:5-9",
+        "tag",
+        "leftover",
+        "start"
+      ]
+    },
+    {
+      "id": "red_sandstone",
+      "target": "red_sandstone",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:5-9"
+      ]
+    },
+    {
+      "id": "snow_block",
+      "target": "snow_block",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:5-9"
+      ]
+    },
+    {
+      "id": "stripped_dark_oak_wood",
+      "target": "stripped_dark_oak_wood",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:5-9"
+      ]
+    },
+    {
+      "id": "stripped_jungle_wood",
+      "target": "stripped_jungle_wood",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:5-9"
+      ]
+    },
+    {
+      "id": "stripped_spruce_wood",
+      "target": "stripped_spruce_wood",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:5-9"
+      ]
+    },
+    {
+      "id": "black_candle",
+      "target": "black_candle",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:5-9"
+      ]
+    },
+    {
+      "id": "cinnabar_bricks",
+      "target": "cinnabar_bricks",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:5-9"
+      ]
+    },
+    {
+      "id": "cyan_candle",
+      "target": "cyan_candle",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:5-9",
+        "leftover"
+      ]
+    },
+    {
+      "id": "end_rod",
+      "target": "end_rod",
+      "start": {
+        "bamboo_planks": 2
+      },
+      "bucket": "pool",
+      "tags": [
+        "band:5-9",
+        "smelt",
+        "leftover",
+        "start"
+      ]
+    },
+    {
+      "id": "gray_candle",
+      "target": "gray_candle",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:5-9"
+      ]
+    },
+    {
+      "id": "light_blue_candle",
+      "target": "light_blue_candle",
+      "start": {
+        "light_blue_dye": 1
+      },
+      "bucket": "pool",
+      "tags": [
+        "band:5-9",
+        "leftover",
+        "start"
+      ]
+    },
+    {
+      "id": "light_gray_candle",
+      "target": "light_gray_candle",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:5-9"
+      ]
+    },
+    {
+      "id": "mace",
+      "target": "mace",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:5-9",
+        "table",
+        "tag"
+      ]
+    },
+    {
+      "id": "orange_candle",
+      "target": "orange_candle",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:5-9"
+      ]
+    },
+    {
+      "id": "red_candle",
+      "target": "red_candle",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:5-9"
+      ]
+    },
+    {
+      "id": "yellow_candle",
+      "target": "yellow_candle",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:5-9"
+      ]
+    },
+    {
+      "id": "birch_fence_gate",
+      "target": "birch_fence_gate",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:5-9",
+        "table",
+        "tag"
+      ]
+    },
+    {
+      "id": "bread",
+      "target": "bread",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:5-9",
+        "table",
+        "tag"
+      ]
+    },
+    {
+      "id": "bundle",
+      "target": "bundle",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:5-9"
+      ]
+    },
+    {
+      "id": "cinnabar_slab",
+      "target": "cinnabar_slab",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:5-9",
+        "table",
+        "tag"
+      ]
+    },
+    {
+      "id": "cookie",
+      "target": "cookie",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:5-9",
+        "table",
+        "tag"
+      ]
+    },
+    {
+      "id": "paper",
+      "target": "paper",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:5-9",
+        "table",
+        "tag"
+      ]
+    },
+    {
+      "id": "poplar_fence_gate",
+      "target": "poplar_fence_gate",
+      "start": {
+        "stick": 4
+      },
+      "bucket": "pool",
+      "tags": [
+        "band:5-9",
+        "table",
+        "tag",
+        "leftover",
+        "start"
+      ]
+    },
+    {
+      "id": "wooden_hoe",
+      "target": "wooden_hoe",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:5-9",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "wooden_shovel",
+      "target": "wooden_shovel",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:5-9",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "wooden_spear",
+      "target": "wooden_spear",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:5-9",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "wooden_sword",
+      "target": "wooden_sword",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:5-9",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "acacia_boat",
+      "target": "acacia_boat",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:5-9",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "acacia_door",
+      "target": "acacia_door",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:5-9",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "birch_boat",
+      "target": "birch_boat",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:5-9",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "birch_door",
+      "target": "birch_door",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:5-9",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "calibrated_sculk_sensor",
+      "target": "calibrated_sculk_sensor",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:5-9",
+        "table",
+        "tag"
+      ]
+    },
+    {
+      "id": "cherry_door",
+      "target": "cherry_door",
+      "start": {
+        "crafting_table": 1
+      },
+      "bucket": "pool",
+      "tags": [
+        "band:5-9",
+        "table",
+        "tag",
+        "leftover",
+        "start"
+      ]
+    },
+    {
+      "id": "chiseled_cinnabar",
+      "target": "chiseled_cinnabar",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:5-9",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "chiseled_tuff",
+      "target": "chiseled_tuff",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:5-9",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "dark_oak_boat",
+      "target": "dark_oak_boat",
+      "start": {
+        "crafting_table": 1
+      },
+      "bucket": "pool",
+      "tags": [
+        "band:5-9",
+        "table",
+        "tag",
+        "leftover",
+        "start"
+      ]
+    },
+    {
+      "id": "dark_oak_door",
+      "target": "dark_oak_door",
+      "start": {
+        "crafting_table": 1
+      },
+      "bucket": "pool",
+      "tags": [
+        "band:5-9",
+        "table",
+        "tag",
+        "leftover",
+        "start"
+      ]
+    },
+    {
+      "id": "fire_charge",
+      "target": "fire_charge",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:5-9",
+        "smelt",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "fletching_table",
+      "target": "fletching_table",
+      "start": {
+        "oak_planks": 8
+      },
+      "bucket": "pool",
+      "tags": [
+        "band:5-9",
+        "table",
+        "tag",
+        "leftover",
+        "start"
+      ]
+    },
+    {
+      "id": "jungle_boat",
+      "target": "jungle_boat",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:5-9",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "jungle_door",
+      "target": "jungle_door",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:5-9",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "ladder",
+      "target": "ladder",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:5-9",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "mangrove_boat",
+      "target": "mangrove_boat",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:5-9",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "mangrove_door",
+      "target": "mangrove_door",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:5-9",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "oak_boat",
+      "target": "oak_boat",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:5-9",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "oak_door",
+      "target": "oak_door",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:5-9",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "pale_oak_boat",
+      "target": "pale_oak_boat",
+      "start": {
+        "crafting_table": 1
+      },
+      "bucket": "pool",
+      "tags": [
+        "band:5-9",
+        "table",
+        "tag",
+        "leftover",
+        "start"
+      ]
+    },
+    {
+      "id": "poplar_boat",
+      "target": "poplar_boat",
+      "start": {
+        "crafting_table": 1
+      },
+      "bucket": "pool",
+      "tags": [
+        "band:5-9",
+        "table",
+        "tag",
+        "leftover",
+        "start"
+      ]
+    },
+    {
+      "id": "smooth_red_sandstone",
+      "target": "smooth_red_sandstone",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:5-9",
+        "smelt",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "spruce_door",
+      "target": "spruce_door",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:5-9",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "acacia_fence",
+      "target": "acacia_fence",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:5-9",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "acacia_sign",
+      "target": "acacia_sign",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:5-9",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "bordure_indented_banner_pattern",
+      "target": "bordure_indented_banner_pattern",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:5-9",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "cherry_fence",
+      "target": "cherry_fence",
+      "start": {
+        "stick": 4
+      },
+      "bucket": "pool",
+      "tags": [
+        "band:5-9",
+        "table",
+        "tag",
+        "leftover",
+        "start"
+      ]
+    },
+    {
+      "id": "cherry_sign",
+      "target": "cherry_sign",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:5-9",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "creeper_banner_pattern",
+      "target": "creeper_banner_pattern",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:5-9",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "crimson_fence",
+      "target": "crimson_fence",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:5-9",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "dark_oak_fence",
+      "target": "dark_oak_fence",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:5-9",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "dark_oak_sign",
+      "target": "dark_oak_sign",
+      "start": {
+        "stick": 4
+      },
+      "bucket": "pool",
+      "tags": [
+        "band:5-9",
+        "table",
+        "tag",
+        "leftover",
+        "start"
+      ]
+    },
+    {
+      "id": "end_stone_brick_slab",
+      "target": "end_stone_brick_slab",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:5-9",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "firework_rocket",
+      "target": "firework_rocket",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:5-9",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "flower_banner_pattern",
+      "target": "flower_banner_pattern",
+      "start": {
+        "poplar_planks": 4
+      },
+      "bucket": "pool",
+      "tags": [
+        "band:5-9",
+        "table",
+        "tag",
+        "leftover",
+        "start"
+      ]
+    },
+    {
+      "id": "jungle_sign",
+      "target": "jungle_sign",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:5-9",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "mangrove_fence",
+      "target": "mangrove_fence",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:5-9",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "mangrove_sign",
+      "target": "mangrove_sign",
+      "start": {
+        "stick": 4
+      },
+      "bucket": "pool",
+      "tags": [
+        "band:5-9",
+        "table",
+        "tag",
+        "leftover",
+        "start"
+      ]
+    },
+    {
+      "id": "mojang_banner_pattern",
+      "target": "mojang_banner_pattern",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:5-9",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "oak_sign",
+      "target": "oak_sign",
+      "start": {
+        "stick": 4
+      },
+      "bucket": "pool",
+      "tags": [
+        "band:5-9",
+        "table",
+        "tag",
+        "leftover",
+        "start"
+      ]
+    },
+    {
+      "id": "polished_tuff_slab",
+      "target": "polished_tuff_slab",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:5-9",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "red_nether_bricks",
+      "target": "red_nether_bricks",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:5-9",
+        "smelt",
+        "tag"
+      ]
+    },
+    {
+      "id": "skull_banner_pattern",
+      "target": "skull_banner_pattern",
+      "start": {
+        "crafting_table": 1
+      },
+      "bucket": "pool",
+      "tags": [
+        "band:5-9",
+        "table",
+        "leftover",
+        "start"
+      ]
+    },
+    {
+      "id": "spruce_fence",
+      "target": "spruce_fence",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:5-9",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "spruce_sign",
+      "target": "spruce_sign",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:5-9",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "turtle_helmet",
+      "target": "turtle_helmet",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:5-9",
+        "table",
+        "tag"
+      ]
+    },
+    {
+      "id": "warped_sign",
+      "target": "warped_sign",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:5-9",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "wooden_axe",
+      "target": "wooden_axe",
+      "start": {
+        "stick": 4
+      },
+      "bucket": "pool",
+      "tags": [
+        "band:5-9",
+        "table",
+        "tag",
+        "leftover",
+        "start"
+      ]
+    },
+    {
+      "id": "wooden_pickaxe",
+      "target": "wooden_pickaxe",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:5-9",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "bamboo_shelf",
+      "target": "bamboo_shelf",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:10-19",
+        "table",
+        "tag"
+      ]
+    },
+    {
+      "id": "birch_shelf",
+      "target": "birch_shelf",
+      "start": {
+        "birch_planks": 4
+      },
+      "bucket": "pool",
+      "tags": [
+        "band:10-19",
+        "table",
+        "tag",
+        "leftover",
+        "start"
+      ]
+    },
+    {
+      "id": "bone_block",
+      "target": "bone_block",
+      "start": {
+        "acacia_planks": 4
+      },
+      "bucket": "pool",
+      "tags": [
+        "band:10-19",
+        "table",
+        "tag",
+        "leftover",
+        "start"
+      ]
+    },
+    {
+      "id": "bow",
+      "target": "bow",
+      "start": {
+        "stick": 4
+      },
+      "bucket": "pool",
+      "tags": [
+        "band:10-19",
+        "table",
+        "tag",
+        "leftover",
+        "start"
+      ]
+    },
+    {
+      "id": "cartography_table",
+      "target": "cartography_table",
+      "start": {
+        "paper": 3
+      },
+      "bucket": "pool",
+      "tags": [
+        "band:10-19",
+        "table",
+        "tag",
+        "leftover",
+        "start"
+      ]
+    },
+    {
+      "id": "cherry_shelf",
+      "target": "cherry_shelf",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:10-19",
+        "table",
+        "tag"
+      ]
+    },
+    {
+      "id": "cinnabar_wall",
+      "target": "cinnabar_wall",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:10-19",
+        "table",
+        "tag"
+      ]
+    },
+    {
+      "id": "composter",
+      "target": "composter",
+      "start": {
+        "crafting_table": 1
+      },
+      "bucket": "pool",
+      "tags": [
+        "band:10-19",
+        "table",
+        "tag",
+        "leftover",
+        "start"
+      ]
+    },
+    {
+      "id": "crimson_shelf",
+      "target": "crimson_shelf",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:10-19",
+        "table",
+        "tag"
+      ]
+    },
+    {
+      "id": "dark_oak_shelf",
+      "target": "dark_oak_shelf",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:10-19",
+        "table",
+        "tag"
+      ]
+    },
+    {
+      "id": "mangrove_shelf",
+      "target": "mangrove_shelf",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:10-19",
+        "table",
+        "tag"
+      ]
+    },
+    {
+      "id": "oak_shelf",
+      "target": "oak_shelf",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:10-19",
+        "table",
+        "tag"
+      ]
+    },
+    {
+      "id": "pale_oak_shelf",
+      "target": "pale_oak_shelf",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:10-19",
+        "table",
+        "tag"
+      ]
+    },
+    {
+      "id": "tuff_brick_slab",
+      "target": "tuff_brick_slab",
+      "start": {
+        "polished_tuff": 4
+      },
+      "bucket": "pool",
+      "tags": [
+        "band:10-19",
+        "table",
+        "tag",
+        "start"
+      ]
+    },
+    {
+      "id": "tuff_stairs",
+      "target": "tuff_stairs",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:10-19",
+        "table",
+        "tag"
+      ]
+    },
+    {
+      "id": "wolf_armor",
+      "target": "wolf_armor",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:10-19",
+        "table",
+        "tag"
+      ]
+    },
+    {
+      "id": "barrel",
+      "target": "barrel",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:10-19",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "carrot_on_a_stick",
+      "target": "carrot_on_a_stick",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:10-19",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "chiseled_bookshelf",
+      "target": "chiseled_bookshelf",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:10-19",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "chiseled_tuff_bricks",
+      "target": "chiseled_tuff_bricks",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:10-19",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "coal",
+      "target": "coal",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:10-19",
+        "smelt",
+        "pickaxe:wooden",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "deepslate",
+      "target": "deepslate",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:10-19",
+        "smelt",
+        "pickaxe:wooden",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "lever",
+      "target": "lever",
+      "start": {
+        "crafting_table": 1
+      },
+      "bucket": "pool",
+      "tags": [
+        "band:10-19",
+        "pickaxe:wooden",
+        "table",
+        "tag",
+        "leftover",
+        "start"
+      ]
+    },
+    {
+      "id": "nether_bricks",
+      "target": "nether_bricks",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:10-19",
+        "smelt",
+        "tag"
+      ]
+    },
+    {
+      "id": "quartz",
+      "target": "quartz",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:10-19",
+        "smelt",
+        "pickaxe:wooden",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "resin_bricks",
+      "target": "resin_bricks",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:10-19",
+        "smelt",
+        "tag"
+      ]
+    },
+    {
+      "id": "scaffolding",
+      "target": "scaffolding",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:10-19",
+        "table",
+        "tag"
+      ]
+    },
+    {
+      "id": "warped_fungus_on_a_stick",
+      "target": "warped_fungus_on_a_stick",
+      "start": {
+        "stick": 4
+      },
+      "bucket": "pool",
+      "tags": [
+        "band:10-19",
+        "table",
+        "tag",
+        "leftover",
+        "start"
+      ]
+    },
+    {
+      "id": "white_carpet",
+      "target": "white_carpet",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:10-19"
+      ]
+    },
+    {
+      "id": "glass_bottle",
+      "target": "glass_bottle",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:10-19",
+        "smelt",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "golden_shovel",
+      "target": "golden_shovel",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:10-19",
+        "smelt",
+        "pickaxe:wooden",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "mossy_cobblestone",
+      "target": "mossy_cobblestone",
+      "start": {
+        "stick": 4
+      },
+      "bucket": "pool",
+      "tags": [
+        "band:10-19",
+        "pickaxe:wooden",
+        "table",
+        "tag",
+        "leftover",
+        "start"
+      ]
+    },
+    {
+      "id": "name_tag",
+      "target": "name_tag",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:10-19",
+        "smelt",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "bamboo_block",
+      "target": "bamboo_block",
+      "start": {
+        "poplar_planks": 4
+      },
+      "bucket": "pool",
+      "tags": [
+        "band:10-19",
+        "table",
+        "tag",
+        "leftover",
+        "start"
+      ]
+    },
+    {
+      "id": "book",
+      "target": "book",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:10-19",
+        "table",
+        "tag"
+      ]
+    },
+    {
+      "id": "cobblestone_slab",
+      "target": "cobblestone_slab",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:10-19",
+        "pickaxe:wooden",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "conduit",
+      "target": "conduit",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:10-19",
+        "table",
+        "tag"
+      ]
+    },
+    {
+      "id": "dried_ghast",
+      "target": "dried_ghast",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:10-19",
+        "table",
+        "tag"
+      ]
+    },
+    {
+      "id": "hay_block",
+      "target": "hay_block",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:10-19",
+        "table",
+        "tag"
+      ]
+    },
+    {
+      "id": "item_frame",
+      "target": "item_frame",
+      "start": {
+        "crafting_table": 1
+      },
+      "bucket": "pool",
+      "tags": [
+        "band:10-19",
+        "table",
+        "tag",
+        "leftover",
+        "start"
+      ]
+    },
+    {
+      "id": "magma_block",
+      "target": "magma_block",
+      "start": {
+        "blaze_powder": 4
+      },
+      "bucket": "pool",
+      "tags": [
+        "band:10-19",
+        "leftover",
+        "start"
+      ]
+    },
+    {
+      "id": "melon",
+      "target": "melon",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:10-19",
+        "table",
+        "tag"
+      ]
+    },
+    {
+      "id": "resin_block",
+      "target": "resin_block",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:10-19",
+        "table",
+        "tag"
+      ]
+    },
+    {
+      "id": "sea_lantern",
+      "target": "sea_lantern",
+      "start": {
+        "poplar_planks": 4
+      },
+      "bucket": "pool",
+      "tags": [
+        "band:10-19",
+        "table",
+        "tag",
+        "leftover",
+        "start"
+      ]
+    },
+    {
+      "id": "slime_block",
+      "target": "slime_block",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:10-19",
+        "table",
+        "tag"
+      ]
+    },
+    {
+      "id": "tnt",
+      "target": "tnt",
+      "start": {
+        "poplar_planks": 4
+      },
+      "bucket": "pool",
+      "tags": [
+        "band:10-19",
+        "table",
+        "tag",
+        "leftover",
+        "start"
+      ]
+    },
+    {
+      "id": "brewing_stand",
+      "target": "brewing_stand",
+      "start": {
+        "wooden_pickaxe": 1
+      },
+      "bucket": "pool",
+      "tags": [
+        "band:10-19",
+        "pickaxe:wooden",
+        "table",
+        "tag",
+        "leftover",
+        "start"
+      ]
+    },
+    {
+      "id": "cracked_nether_bricks",
+      "target": "cracked_nether_bricks",
+      "start": {
+        "acacia_planks": 8
+      },
+      "bucket": "pool",
+      "tags": [
+        "band:10-19",
+        "smelt",
+        "leftover",
+        "start"
+      ]
+    },
+    {
+      "id": "cyan_carpet",
+      "target": "cyan_carpet",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:10-19",
+        "leftover"
+      ]
+    },
+    {
+      "id": "decorated_pot",
+      "target": "decorated_pot",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:10-19",
+        "smelt",
+        "table",
+        "tag"
+      ]
+    },
+    {
+      "id": "end_stone_brick_stairs",
+      "target": "end_stone_brick_stairs",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:10-19",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "end_stone_brick_wall",
+      "target": "end_stone_brick_wall",
+      "start": {
+        "poplar_planks": 4
+      },
+      "bucket": "pool",
+      "tags": [
+        "band:10-19",
+        "table",
+        "tag",
+        "leftover",
+        "start"
+      ]
+    },
+    {
+      "id": "glistering_melon_slice",
+      "target": "glistering_melon_slice",
+      "start": {
+        "oak_planks": 12
+      },
+      "bucket": "pool",
+      "tags": [
+        "band:10-19",
+        "smelt",
+        "pickaxe:wooden",
+        "table",
+        "tag",
+        "leftover",
+        "start"
+      ]
+    },
+    {
+      "id": "golden_carrot",
+      "target": "golden_carrot",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:10-19",
+        "smelt",
+        "pickaxe:wooden",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "golden_hoe",
+      "target": "golden_hoe",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:10-19",
+        "smelt",
+        "pickaxe:wooden",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "golden_sword",
+      "target": "golden_sword",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:10-19",
+        "smelt",
+        "pickaxe:wooden",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "light_blue_carpet",
+      "target": "light_blue_carpet",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:10-19",
+        "leftover"
+      ]
+    },
+    {
+      "id": "light_gray_carpet",
+      "target": "light_gray_carpet",
+      "start": {
+        "light_gray_dye": 1
+      },
+      "bucket": "pool",
+      "tags": [
+        "band:10-19",
+        "leftover",
+        "start"
+      ]
+    },
+    {
+      "id": "light_weighted_pressure_plate",
+      "target": "light_weighted_pressure_plate",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:10-19",
+        "smelt",
+        "pickaxe:wooden",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "magenta_carpet",
+      "target": "magenta_carpet",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:10-19",
+        "leftover"
+      ]
+    },
+    {
+      "id": "polished_blackstone",
+      "target": "polished_blackstone",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:10-19",
+        "pickaxe:wooden",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "polished_cinnabar_wall",
+      "target": "polished_cinnabar_wall",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:10-19",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "polished_tuff_wall",
+      "target": "polished_tuff_wall",
+      "start": {
+        "crafting_table": 1
+      },
+      "bucket": "pool",
+      "tags": [
+        "band:10-19",
+        "table",
+        "leftover",
+        "start"
+      ]
+    },
+    {
+      "id": "raw_copper",
+      "target": "raw_copper",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:10-19",
+        "pickaxe:stone",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "raw_iron",
+      "target": "raw_iron",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:10-19",
+        "pickaxe:stone",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "red_carpet",
+      "target": "red_carpet",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:10-19",
+        "leftover"
+      ]
+    },
+    {
+      "id": "spectral_arrow",
+      "target": "spectral_arrow",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:10-19",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "yellow_carpet",
+      "target": "yellow_carpet",
+      "start": {
+        "yellow_dye": 2
+      },
+      "bucket": "pool",
+      "tags": [
+        "band:10-19",
+        "leftover",
+        "start"
+      ]
+    },
+    {
+      "id": "deepslate_bricks",
+      "target": "deepslate_bricks",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:10-19",
+        "pickaxe:wooden",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "iron_ingot",
+      "target": "iron_ingot",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:10-19",
+        "smelt",
+        "pickaxe:stone",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "lapis_lazuli",
+      "target": "lapis_lazuli",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:10-19",
+        "smelt",
+        "pickaxe:stone",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "polished_blackstone_button",
+      "target": "polished_blackstone_button",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:10-19",
+        "pickaxe:wooden",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "polished_blackstone_pressure_plate",
+      "target": "polished_blackstone_pressure_plate",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:10-19",
+        "pickaxe:wooden",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "blackstone_wall",
+      "target": "blackstone_wall",
+      "start": {
+        "crafting_table": 1
+      },
+      "bucket": "pool",
+      "tags": [
+        "band:10-19",
+        "pickaxe:wooden",
+        "table",
+        "tag",
+        "leftover",
+        "start"
+      ]
+    },
+    {
+      "id": "cinnabar_brick_stairs",
+      "target": "cinnabar_brick_stairs",
+      "start": {
+        "poplar_planks": 4
+      },
+      "bucket": "pool",
+      "tags": [
+        "band:10-19",
+        "table",
+        "tag",
+        "leftover",
+        "start"
+      ]
+    },
+    {
+      "id": "cinnabar_brick_wall",
+      "target": "cinnabar_brick_wall",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:10-19",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "cobbled_deepslate_stairs",
+      "target": "cobbled_deepslate_stairs",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:10-19",
+        "pickaxe:wooden",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "cobblestone_stairs",
+      "target": "cobblestone_stairs",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:10-19",
+        "pickaxe:wooden",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "cobblestone_wall",
+      "target": "cobblestone_wall",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:10-19",
+        "pickaxe:wooden",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "cracked_polished_blackstone_bricks",
+      "target": "cracked_polished_blackstone_bricks",
+      "start": {
+        "crafting_table": 1
+      },
+      "bucket": "pool",
+      "tags": [
+        "band:10-19",
+        "smelt",
+        "pickaxe:wooden",
+        "table",
+        "tag",
+        "leftover",
+        "start"
+      ]
+    },
+    {
+      "id": "creaking_heart",
+      "target": "creaking_heart",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:10-19",
+        "table",
+        "tag"
+      ]
+    },
+    {
+      "id": "deepslate_brick_slab",
+      "target": "deepslate_brick_slab",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:10-19",
+        "pickaxe:wooden",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "deepslate_tiles",
+      "target": "deepslate_tiles",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:10-19",
+        "pickaxe:wooden",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "ender_chest",
+      "target": "ender_chest",
+      "start": {
+        "poplar_planks": 4
+      },
+      "bucket": "pool",
+      "tags": [
+        "band:10-19",
+        "table",
+        "tag",
+        "leftover",
+        "start"
+      ]
+    },
+    {
+      "id": "golden_axe",
+      "target": "golden_axe",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:10-19",
+        "smelt",
+        "pickaxe:wooden",
+        "table",
+        "tag"
+      ]
+    },
+    {
+      "id": "lime_carpet",
+      "target": "lime_carpet",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:10-19",
+        "smelt",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "polished_blackstone_brick_slab",
+      "target": "polished_blackstone_brick_slab",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:10-19",
+        "pickaxe:wooden",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "tuff_brick_stairs",
+      "target": "tuff_brick_stairs",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:10-19",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "writable_book",
+      "target": "writable_book",
+      "start": {
+        "poplar_planks": 4
+      },
+      "bucket": "pool",
+      "tags": [
+        "band:10-19",
+        "table",
+        "tag",
+        "leftover",
+        "start"
+      ]
+    },
+    {
+      "id": "cracked_deepslate_tiles",
+      "target": "cracked_deepslate_tiles",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:10-19",
+        "smelt",
+        "pickaxe:wooden",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "deepslate_tile_slab",
+      "target": "deepslate_tile_slab",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:10-19",
+        "pickaxe:wooden",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "andesite",
+      "target": "andesite",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:10-19",
+        "smelt",
+        "pickaxe:wooden",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "brush",
+      "target": "brush",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:10-19",
+        "smelt",
+        "pickaxe:stone",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "furnace",
+      "target": "furnace",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:10-19",
+        "pickaxe:wooden",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "heavy_weighted_pressure_plate",
+      "target": "heavy_weighted_pressure_plate",
+      "start": {
+        "crafting_table": 1
+      },
+      "bucket": "pool",
+      "tags": [
+        "band:10-19",
+        "smelt",
+        "pickaxe:stone",
+        "table",
+        "tag",
+        "leftover",
+        "start"
+      ]
+    },
+    {
+      "id": "shears",
+      "target": "shears",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:10-19",
+        "smelt",
+        "pickaxe:stone",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "shield",
+      "target": "shield",
+      "start": {
+        "stick": 4
+      },
+      "bucket": "pool",
+      "tags": [
+        "band:10-19",
+        "smelt",
+        "pickaxe:stone",
+        "table",
+        "tag",
+        "leftover",
+        "start"
+      ]
+    },
+    {
+      "id": "field_masoned_banner_pattern",
+      "target": "field_masoned_banner_pattern",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:10-19",
+        "smelt",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "grindstone",
+      "target": "grindstone",
+      "start": {
+        "jungle_planks": 16
+      },
+      "bucket": "pool",
+      "tags": [
+        "band:10-19",
+        "smelt",
+        "pickaxe:wooden",
+        "table",
+        "tag",
+        "start"
+      ]
+    },
+    {
+      "id": "mossy_cobblestone_slab",
+      "target": "mossy_cobblestone_slab",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:10-19",
+        "pickaxe:wooden",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "snow",
+      "target": "snow",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:10-19",
+        "table",
+        "tag"
+      ]
+    },
+    {
+      "id": "spyglass",
+      "target": "spyglass",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:10-19",
+        "smelt",
+        "pickaxe:stone",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "bucket",
+      "target": "bucket",
+      "start": {
+        "pale_oak_planks": 12
+      },
+      "bucket": "pool",
+      "tags": [
+        "band:20-39",
+        "smelt",
+        "pickaxe:stone",
+        "table",
+        "tag",
+        "start"
+      ]
+    },
+    {
+      "id": "glass_pane",
+      "target": "glass_pane",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:20-39",
+        "smelt",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "golden_boots",
+      "target": "golden_boots",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:20-39",
+        "smelt",
+        "pickaxe:wooden",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "lightning_rod",
+      "target": "lightning_rod",
+      "start": {
+        "wooden_pickaxe": 1
+      },
+      "bucket": "pool",
+      "tags": [
+        "band:20-39",
+        "smelt",
+        "pickaxe:stone",
+        "table",
+        "tag",
+        "leftover",
+        "start"
+      ]
+    },
+    {
+      "id": "polished_blackstone_stairs",
+      "target": "polished_blackstone_stairs",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:20-39",
+        "pickaxe:wooden",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "quartz_block",
+      "target": "quartz_block",
+      "start": {
+        "crafting_table": 1
+      },
+      "bucket": "pool",
+      "tags": [
+        "band:20-39",
+        "smelt",
+        "pickaxe:wooden",
+        "table",
+        "tag",
+        "leftover",
+        "start"
+      ]
+    },
+    {
+      "id": "smithing_table",
+      "target": "smithing_table",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:20-39",
+        "smelt",
+        "pickaxe:stone",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "andesite_slab",
+      "target": "andesite_slab",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:20-39",
+        "smelt",
+        "pickaxe:wooden",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "cut_sandstone",
+      "target": "cut_sandstone",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:20-39"
+      ]
+    },
+    {
+      "id": "iron_hoe",
+      "target": "iron_hoe",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:20-39",
+        "smelt",
+        "pickaxe:stone",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "iron_sword",
+      "target": "iron_sword",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:20-39",
+        "smelt",
+        "pickaxe:stone",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "polished_andesite",
+      "target": "polished_andesite",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:20-39",
+        "smelt",
+        "pickaxe:wooden",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "smooth_quartz",
+      "target": "smooth_quartz",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:20-39",
+        "smelt",
+        "pickaxe:wooden",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "white_bed",
+      "target": "white_bed",
+      "start": {
+        "crafting_table": 1
+      },
+      "bucket": "pool",
+      "tags": [
+        "band:20-39",
+        "table",
+        "tag",
+        "leftover",
+        "start"
+      ]
+    },
+    {
+      "id": "deepslate_brick_wall",
+      "target": "deepslate_brick_wall",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:20-39",
+        "pickaxe:wooden",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "golden_helmet",
+      "target": "golden_helmet",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:20-39",
+        "smelt",
+        "pickaxe:wooden",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "polished_andesite_slab",
+      "target": "polished_andesite_slab",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:20-39",
+        "smelt",
+        "pickaxe:wooden",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "polished_blackstone_brick_stairs",
+      "target": "polished_blackstone_brick_stairs",
+      "start": {
+        "stick": 4
+      },
+      "bucket": "pool",
+      "tags": [
+        "band:20-39",
+        "pickaxe:wooden",
+        "table",
+        "tag",
+        "leftover",
+        "start"
+      ]
+    },
+    {
+      "id": "waxed_lightning_rod",
+      "target": "waxed_lightning_rod",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:20-39",
+        "smelt",
+        "pickaxe:stone",
+        "table",
+        "tag"
+      ]
+    },
+    {
+      "id": "armor_stand",
+      "target": "armor_stand",
+      "start": {
+        "wooden_pickaxe": 1
+      },
+      "bucket": "pool",
+      "tags": [
+        "band:20-39",
+        "smelt",
+        "pickaxe:wooden",
+        "table",
+        "tag",
+        "leftover",
+        "start"
+      ]
+    },
+    {
+      "id": "black_stained_glass_pane",
+      "target": "black_stained_glass_pane",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:20-39",
+        "smelt",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "blue_cushion",
+      "target": "blue_cushion",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:20-39",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "brown_cushion",
+      "target": "brown_cushion",
+      "start": {
+        "brown_dye": 1
+      },
+      "bucket": "pool",
+      "tags": [
+        "band:20-39",
+        "table",
+        "tag",
+        "leftover",
+        "start"
+      ]
+    },
+    {
+      "id": "gray_cushion",
+      "target": "gray_cushion",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:20-39",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "green_stained_glass_pane",
+      "target": "green_stained_glass_pane",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:20-39",
+        "smelt",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "light_blue_stained_glass_pane",
+      "target": "light_blue_stained_glass_pane",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:20-39",
+        "smelt",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "light_gray_stained_glass_pane",
+      "target": "light_gray_stained_glass_pane",
+      "start": {
+        "crafting_table": 1
+      },
+      "bucket": "pool",
+      "tags": [
+        "band:20-39",
+        "smelt",
+        "table",
+        "tag",
+        "leftover",
+        "start"
+      ]
+    },
+    {
+      "id": "orange_stained_glass_pane",
+      "target": "orange_stained_glass_pane",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:20-39",
+        "smelt",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "pink_cushion",
+      "target": "pink_cushion",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:20-39",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "raw_copper_block",
+      "target": "raw_copper_block",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:20-39",
+        "pickaxe:stone",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "raw_iron_block",
+      "target": "raw_iron_block",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:20-39",
+        "pickaxe:stone",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "red_cushion",
+      "target": "red_cushion",
+      "start": {
+        "crafting_table": 1
+      },
+      "bucket": "pool",
+      "tags": [
+        "band:20-39",
+        "table",
+        "leftover",
+        "start"
+      ]
+    },
+    {
+      "id": "white_stained_glass_pane",
+      "target": "white_stained_glass_pane",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:20-39",
+        "smelt",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "yellow_cushion",
+      "target": "yellow_cushion",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:20-39",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "black_bed",
+      "target": "black_bed",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:20-39",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "green_bed",
+      "target": "green_bed",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:20-39",
+        "smelt",
+        "table",
+        "tag"
+      ]
+    },
+    {
+      "id": "iron_boots",
+      "target": "iron_boots",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:20-39",
+        "smelt",
+        "pickaxe:stone",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "leather_boots",
+      "target": "leather_boots",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:20-39",
+        "table",
+        "tag"
+      ]
+    },
+    {
+      "id": "lime_bed",
+      "target": "lime_bed",
+      "start": {
+        "lime_dye": 1
+      },
+      "bucket": "pool",
+      "tags": [
+        "band:20-39",
+        "table",
+        "tag",
+        "leftover",
+        "start"
+      ]
+    },
+    {
+      "id": "magenta_bed",
+      "target": "magenta_bed",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:20-39",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "pink_bed",
+      "target": "pink_bed",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:20-39",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "raw_gold",
+      "target": "raw_gold",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:20-39",
+        "smelt",
+        "pickaxe:iron",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "smooth_sandstone_slab",
+      "target": "smooth_sandstone_slab",
+      "start": {
+        "crafting_table": 1
+      },
+      "bucket": "pool",
+      "tags": [
+        "band:20-39",
+        "smelt",
+        "table",
+        "tag",
+        "leftover",
+        "start"
+      ]
+    },
+    {
+      "id": "stonecutter",
+      "target": "stonecutter",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:20-39",
+        "smelt",
+        "pickaxe:stone",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "yellow_bed",
+      "target": "yellow_bed",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:20-39",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "cut_sandstone_slab",
+      "target": "cut_sandstone_slab",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:20-39",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "emerald",
+      "target": "emerald",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:20-39",
+        "smelt",
+        "pickaxe:iron",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "green_cushion",
+      "target": "green_cushion",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:20-39",
+        "smelt",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "trapped_chest",
+      "target": "trapped_chest",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:20-39",
+        "smelt",
+        "pickaxe:stone",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "minecart",
+      "target": "minecart",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:20-39",
+        "smelt",
+        "pickaxe:stone",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "pink_stained_glass",
+      "target": "pink_stained_glass",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:20-39",
+        "smelt",
+        "table",
+        "tag"
+      ]
+    },
+    {
+      "id": "purple_cushion",
+      "target": "purple_cushion",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:20-39",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "red_stained_glass",
+      "target": "red_stained_glass",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:20-39",
+        "smelt",
+        "table",
+        "tag"
+      ]
+    },
+    {
+      "id": "end_crystal",
+      "target": "end_crystal",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:20-39",
+        "smelt",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "purple_bed",
+      "target": "purple_bed",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:20-39",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "golden_chestplate",
+      "target": "golden_chestplate",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:20-39",
+        "smelt",
+        "pickaxe:wooden",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "iron_bars",
+      "target": "iron_bars",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:20-39",
+        "smelt",
+        "pickaxe:stone",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "iron_door",
+      "target": "iron_door",
+      "start": {
+        "stick": 4
+      },
+      "bucket": "pool",
+      "tags": [
+        "band:20-39",
+        "smelt",
+        "pickaxe:stone",
+        "table",
+        "tag",
+        "leftover",
+        "start"
+      ]
+    },
+    {
+      "id": "mossy_cobblestone_stairs",
+      "target": "mossy_cobblestone_stairs",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:20-39",
+        "pickaxe:wooden",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "mossy_cobblestone_wall",
+      "target": "mossy_cobblestone_wall",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:20-39",
+        "pickaxe:wooden",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "birch_hanging_sign",
+      "target": "birch_hanging_sign",
+      "start": {
+        "stick": 4
+      },
+      "bucket": "pool",
+      "tags": [
+        "band:20-39",
+        "smelt",
+        "pickaxe:stone",
+        "table",
+        "tag",
+        "leftover",
+        "start"
+      ]
+    },
+    {
+      "id": "cherry_hanging_sign",
+      "target": "cherry_hanging_sign",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:20-39",
+        "smelt",
+        "pickaxe:stone",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "crimson_hanging_sign",
+      "target": "crimson_hanging_sign",
+      "start": {
+        "iron_nugget": 9
+      },
+      "bucket": "pool",
+      "tags": [
+        "band:20-39",
+        "smelt",
+        "pickaxe:stone",
+        "table",
+        "tag",
+        "leftover",
+        "start"
+      ]
+    },
+    {
+      "id": "dark_oak_hanging_sign",
+      "target": "dark_oak_hanging_sign",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:20-39",
+        "smelt",
+        "pickaxe:stone",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "leather_helmet",
+      "target": "leather_helmet",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:20-39",
+        "table",
+        "tag"
+      ]
+    },
+    {
+      "id": "oak_hanging_sign",
+      "target": "oak_hanging_sign",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:20-39",
+        "smelt",
+        "pickaxe:stone",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "pale_oak_hanging_sign",
+      "target": "pale_oak_hanging_sign",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:20-39",
+        "smelt",
+        "pickaxe:stone",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "rail",
+      "target": "rail",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:20-39",
+        "smelt",
+        "pickaxe:stone",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "red_nether_brick_slab",
+      "target": "red_nether_brick_slab",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:20-39",
+        "smelt",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "spruce_hanging_sign",
+      "target": "spruce_hanging_sign",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:20-39",
+        "smelt",
+        "pickaxe:stone",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "warped_hanging_sign",
+      "target": "warped_hanging_sign",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:20-39",
+        "smelt",
+        "pickaxe:stone",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "cauldron",
+      "target": "cauldron",
+      "start": {
+        "stone_pickaxe": 1
+      },
+      "bucket": "pool",
+      "tags": [
+        "band:20-39",
+        "smelt",
+        "pickaxe:stone",
+        "table",
+        "tag",
+        "leftover",
+        "start"
+      ]
+    },
+    {
+      "id": "iron_leggings",
+      "target": "iron_leggings",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:20-39",
+        "smelt",
+        "pickaxe:stone",
+        "table",
+        "tag"
+      ]
+    },
+    {
+      "id": "jukebox",
+      "target": "jukebox",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:20-39",
+        "smelt",
+        "pickaxe:iron",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "note_block",
+      "target": "note_block",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:20-39",
+        "smelt",
+        "pickaxe:iron",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "quartz_pillar",
+      "target": "quartz_pillar",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:20-39",
+        "smelt",
+        "pickaxe:wooden",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "white_harness",
+      "target": "white_harness",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:20-39",
+        "smelt",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "saddle",
+      "target": "saddle",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:20-39",
+        "smelt",
+        "pickaxe:stone",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "andesite_stairs",
+      "target": "andesite_stairs",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:20-39",
+        "smelt",
+        "pickaxe:wooden",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "andesite_wall",
+      "target": "andesite_wall",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:20-39",
+        "smelt",
+        "pickaxe:wooden",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "blue_harness",
+      "target": "blue_harness",
+      "start": {
+        "glass": 2
+      },
+      "bucket": "pool",
+      "tags": [
+        "band:20-39",
+        "table",
+        "tag",
+        "leftover",
+        "start"
+      ]
+    },
+    {
+      "id": "brown_harness",
+      "target": "brown_harness",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:20-39",
+        "smelt",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "cyan_harness",
+      "target": "cyan_harness",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:20-39",
+        "smelt",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "dropper",
+      "target": "dropper",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:20-39",
+        "smelt",
+        "pickaxe:iron",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "light_blue_harness",
+      "target": "light_blue_harness",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:20-39",
+        "smelt",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "light_gray_harness",
+      "target": "light_gray_harness",
+      "start": {
+        "crafting_table": 1
+      },
+      "bucket": "pool",
+      "tags": [
+        "band:20-39",
+        "smelt",
+        "table",
+        "tag",
+        "leftover",
+        "start"
+      ]
+    },
+    {
+      "id": "orange_harness",
+      "target": "orange_harness",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:20-39",
+        "smelt",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "raw_gold_block",
+      "target": "raw_gold_block",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:20-39",
+        "smelt",
+        "pickaxe:iron",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "red_harness",
+      "target": "red_harness",
+      "start": {
+        "white_wool": 1
+      },
+      "bucket": "pool",
+      "tags": [
+        "band:20-39",
+        "smelt",
+        "table",
+        "tag",
+        "leftover",
+        "start"
+      ]
+    },
+    {
+      "id": "clock",
+      "target": "clock",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:20-39",
+        "smelt",
+        "pickaxe:iron",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "iron_block",
+      "target": "iron_block",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:20-39",
+        "smelt",
+        "pickaxe:stone",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "lapis_block",
+      "target": "lapis_block",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:20-39",
+        "smelt",
+        "pickaxe:stone",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "piston",
+      "target": "piston",
+      "start": {
+        "crimson_planks": 20
+      },
+      "bucket": "pool",
+      "tags": [
+        "band:20-39",
+        "smelt",
+        "pickaxe:iron",
+        "table",
+        "tag",
+        "start"
+      ]
+    },
+    {
+      "id": "sandstone_stairs",
+      "target": "sandstone_stairs",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:20-39",
+        "table",
+        "tag"
+      ]
+    },
+    {
+      "id": "sandstone_wall",
+      "target": "sandstone_wall",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:20-39",
+        "table",
+        "tag"
+      ]
+    },
+    {
+      "id": "straw_bed",
+      "target": "straw_bed",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:20-39",
+        "table",
+        "tag"
+      ]
+    },
+    {
+      "id": "furnace_minecart",
+      "target": "furnace_minecart",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:20-39",
+        "smelt",
+        "pickaxe:stone",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "polished_andesite_stairs",
+      "target": "polished_andesite_stairs",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:20-39",
+        "smelt",
+        "pickaxe:wooden",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "sticky_piston",
+      "target": "sticky_piston",
+      "start": {
+        "redstone": 1
+      },
+      "bucket": "pool",
+      "tags": [
+        "band:20-39",
+        "smelt",
+        "pickaxe:stone",
+        "table",
+        "tag",
+        "leftover",
+        "start"
+      ]
+    },
+    {
+      "id": "resin_brick_slab",
+      "target": "resin_brick_slab",
+      "start": {
+        "birch_planks": 16
+      },
+      "bucket": "pool",
+      "tags": [
+        "band:20-39",
+        "smelt",
+        "table",
+        "tag",
+        "leftover",
+        "start"
+      ]
+    },
+    {
+      "id": "tnt_minecart",
+      "target": "tnt_minecart",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:20-39",
+        "smelt",
+        "pickaxe:stone",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "bookshelf",
+      "target": "bookshelf",
+      "start": {
+        "crafting_table": 1
+      },
+      "bucket": "pool",
+      "tags": [
+        "band:20-39",
+        "table",
+        "tag",
+        "leftover",
+        "start"
+      ]
+    },
+    {
+      "id": "chiseled_nether_bricks",
+      "target": "chiseled_nether_bricks",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:20-39",
+        "smelt",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "chiseled_resin_bricks",
+      "target": "chiseled_resin_bricks",
+      "start": {
+        "crafting_table": 1
+      },
+      "bucket": "pool",
+      "tags": [
+        "band:20-39",
+        "smelt",
+        "table",
+        "tag",
+        "leftover",
+        "start"
+      ]
+    },
+    {
+      "id": "leather_horse_armor",
+      "target": "leather_horse_armor",
+      "start": {
+        "crafting_table": 1
+      },
+      "bucket": "pool",
+      "tags": [
+        "band:20-39",
+        "table",
+        "leftover",
+        "start"
+      ]
+    },
+    {
+      "id": "leather_leggings",
+      "target": "leather_leggings",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:20-39",
+        "table",
+        "tag"
+      ]
+    },
+    {
+      "id": "repeater",
+      "target": "repeater",
+      "start": {
+        "stick": 8
+      },
+      "bucket": "pool",
+      "tags": [
+        "band:40-60",
+        "smelt",
+        "pickaxe:iron",
+        "table",
+        "tag",
+        "leftover",
+        "start"
+      ]
+    },
+    {
+      "id": "activator_rail",
+      "target": "activator_rail",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:40-60",
+        "smelt",
+        "pickaxe:iron",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "enchanting_table",
+      "target": "enchanting_table",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:40-60",
+        "smelt",
+        "pickaxe:iron",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "recovery_compass",
+      "target": "recovery_compass",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:40-60",
+        "smelt",
+        "pickaxe:iron",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "comparator",
+      "target": "comparator",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:40-60",
+        "smelt",
+        "pickaxe:iron",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "emerald_block",
+      "target": "emerald_block",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:40-60",
+        "smelt",
+        "pickaxe:iron",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "leather_chestplate",
+      "target": "leather_chestplate",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:40-60",
+        "table",
+        "tag"
+      ]
+    },
+    {
+      "id": "smooth_quartz_slab",
+      "target": "smooth_quartz_slab",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:40-60",
+        "smelt",
+        "pickaxe:wooden",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "smooth_red_sandstone_stairs",
+      "target": "smooth_red_sandstone_stairs",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:40-60",
+        "smelt",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "detector_rail",
+      "target": "detector_rail",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:40-60",
+        "smelt",
+        "pickaxe:iron",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "blast_furnace",
+      "target": "blast_furnace",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:40-60",
+        "smelt",
+        "pickaxe:stone",
+        "table",
+        "tag"
+      ]
+    },
+    {
+      "id": "red_banner",
+      "target": "red_banner",
+      "start": {
+        "stick": 4
+      },
+      "bucket": "pool",
+      "tags": [
+        "band:40-60",
+        "table",
+        "tag",
+        "leftover",
+        "start"
+      ]
+    },
+    {
+      "id": "nether_brick_fence",
+      "target": "nether_brick_fence",
+      "start": {
+        "charcoal": 2
+      },
+      "bucket": "pool",
+      "tags": [
+        "band:40-60",
+        "smelt",
+        "table",
+        "tag",
+        "leftover",
+        "start"
+      ]
+    },
+    {
+      "id": "quartz_bricks",
+      "target": "quartz_bricks",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:40-60",
+        "smelt",
+        "pickaxe:wooden",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "red_nether_brick_stairs",
+      "target": "red_nether_brick_stairs",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:40-60",
+        "smelt",
+        "table",
+        "tag"
+      ]
+    },
+    {
+      "id": "red_nether_brick_wall",
+      "target": "red_nether_brick_wall",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:40-60",
+        "smelt",
+        "table",
+        "tag"
+      ]
+    },
+    {
+      "id": "crafter",
+      "target": "crafter",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:40-60",
+        "smelt",
+        "pickaxe:iron",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "blue_banner",
+      "target": "blue_banner",
+      "start": {
+        "blue_dye": 6
+      },
+      "bucket": "pool",
+      "tags": [
+        "band:40-60",
+        "table",
+        "tag",
+        "leftover",
+        "start"
+      ]
+    },
+    {
+      "id": "brown_banner",
+      "target": "brown_banner",
+      "start": {
+        "brown_dye": 6
+      },
+      "bucket": "pool",
+      "tags": [
+        "band:40-60",
+        "table",
+        "tag",
+        "leftover",
+        "start"
+      ]
+    },
+    {
+      "id": "light_gray_banner",
+      "target": "light_gray_banner",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:40-60",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "gray_banner",
+      "target": "gray_banner",
+      "start": {
+        "bone_meal": 3
+      },
+      "bucket": "pool",
+      "tags": [
+        "band:40-60",
+        "table",
+        "tag",
+        "leftover",
+        "start"
+      ]
+    },
+    {
+      "id": "green_banner",
+      "target": "green_banner",
+      "start": {
+        "crafting_table": 1
+      },
+      "bucket": "pool",
+      "tags": [
+        "band:40-60",
+        "smelt",
+        "table",
+        "tag",
+        "leftover",
+        "start"
+      ]
+    },
+    {
+      "id": "light_blue_banner",
+      "target": "light_blue_banner",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:40-60",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "black_glazed_terracotta",
+      "target": "black_glazed_terracotta",
+      "start": {
+        "charcoal": 1
+      },
+      "bucket": "pool",
+      "tags": [
+        "band:40-60",
+        "smelt",
+        "table",
+        "tag",
+        "leftover",
+        "start"
+      ]
+    },
+    {
+      "id": "brown_glazed_terracotta",
+      "target": "brown_glazed_terracotta",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:40-60",
+        "smelt",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "lime_banner",
+      "target": "lime_banner",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:40-60",
+        "smelt",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "lime_glazed_terracotta",
+      "target": "lime_glazed_terracotta",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:40-60",
+        "smelt",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    },
+    {
+      "id": "white_glazed_terracotta",
+      "target": "white_glazed_terracotta",
+      "start": {},
+      "bucket": "pool",
+      "tags": [
+        "band:40-60",
+        "smelt",
+        "table",
+        "tag",
+        "leftover"
+      ]
+    }
+  ]
+}

@@ -4,7 +4,7 @@ import pytest
 
 import frozen.tasks.tasks as tasks_mod
 from frozen.data.recipes import RecipeBook
-from frozen.tasks.tasks import BUCKETS, TaskSpec, load, validate
+from frozen.tasks.tasks import BUCKETS, TaskSpec, load, load_pool, validate
 from scripts.pick_tasks import REQUIRED, family
 
 
@@ -58,6 +58,14 @@ def test_load_filters_by_bucket_and_rejects_unknown_bucket(tmp_path):
         load(path=path)
 
 
+def test_load_pool_marks_every_task_pool(tmp_path):
+    path = tmp_path / "pool.json"
+    path.write_text(json.dumps({"tasks": [{"id": "a", "target": "torch", "bucket": "pool"}]}))
+    assert [(t.id, t.bucket) for t in load_pool(path)] == [("a", "pool")]
+    with pytest.raises(ValueError):  # the eval loader never accepts pool tasks
+        load(path=path)
+
+
 def test_spec_start_is_read_only():
     with pytest.raises(TypeError):
         spec("torch", {"coal": 1}).start["coal"] = 2
@@ -90,3 +98,21 @@ def test_each_bucket_covers_each_quirk(real):
     for b in BUCKETS:
         tags = {tag for t in real if t.bucket == b for tag in t.tags}
         assert REQUIRED <= tags, (b, REQUIRED - tags)
+
+
+# --- the training pool (ADR-0018) --------------------------------------------------------
+
+@pytest.fixture(scope="module")
+def pool():
+    return load_pool()
+
+
+def test_pool_shares_no_family_with_eval_tasks(pool, real):
+    shared = {family(t.target) for t in pool} & {family(t.target) for t in real}
+    assert not shared
+
+
+@pytest.mark.slow
+def test_pool_tasks_all_validate(pool, book):
+    broken = {t.id: p for t in pool if (p := validate(t, book))}
+    assert not broken

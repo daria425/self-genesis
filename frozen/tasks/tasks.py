@@ -20,9 +20,11 @@ from frozen.sim.rules import STEP_CAP
 from frozen.solver.solver import SolverError, Unsolvable, solve
 
 TASKS = Path(__file__).parent / "tasks.json"
+POOL = Path(__file__).parent.parent / "pool" / "pool.json"  # training tasks only, never evaluated (ADR-0018)
 
 Bucket = Literal["train", "gate", "held_out"]
 BUCKETS: tuple[Bucket, ...] = ("train", "gate", "held_out")
+Pool = Literal["pool"]
 
 
 @dataclass(frozen=True)
@@ -31,7 +33,7 @@ class TaskSpec:
 
     id: str
     target: str
-    bucket: Bucket
+    bucket: Bucket | Pool
     start: Mapping[str, int] = field(default_factory=dict)
     tags: tuple[str, ...] = ()
 
@@ -50,6 +52,13 @@ def load(bucket: Bucket | None = None, path: Path = TASKS) -> list[TaskSpec]:
         if s.bucket not in BUCKETS:
             raise ValueError(f"task {s.id}: unknown bucket {s.bucket!r}")
     return [s for s in specs if bucket is None or s.bucket == bucket]
+
+
+def load_pool(path: Path = POOL) -> list[TaskSpec]:
+    """The training pool, in file order. Kept out of `tasks.json` so no eval can load it."""
+    data = json.loads(path.read_text())
+    return [TaskSpec(id=t["id"], target=t["target"], bucket="pool", start=t.get("start", {}),
+                     tags=t.get("tags", ())) for t in data["tasks"]]
 
 
 def validate(spec: TaskSpec, book: RecipeBook) -> list[str]:
