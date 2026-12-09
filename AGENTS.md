@@ -148,5 +148,5 @@ Since 2026-12-09 the Task Runner runs on our own vLLM server instead of Liquid v
 - **Keep the same card** across runs we compare: the parity probe runs on an RTX 4090, so the scale baseline should too.
 - **After creating:** set `TASK_RUNNER_URL=https://<pod id>-8000.proxy.runpod.net/v1` in `.env` (and in the box's `.env` for sessions there), and wait until `/v1/models` answers before starting evals.
 - **Sessions and evals use the pod by default** (`TASK_RUNNER_PROVIDER = "self"` in `frozen/runner/episode.py`), so no pod means every eval fails its preflight. `scripts/eval.py --provider liquid` still runs on Liquid.
-- **Langfuse:** on the Core plan, 100k units a month are included, then $8 per 100k, and a session is ~33k units. Long runs set `LANGFUSE_SAMPLE_RATE=0.1` in the box's `.env`. Nothing reads from Langfuse: every reasoning, action and grade is in `runs/`.
+- **Langfuse:** on the Core plan, 100k units a month are included, then $8 per 100k, and a session is ~33k units. Since 2026-12-09 the box's `.env` sets `LANGFUSE_TRACING_ENABLED=false`, so sessions there send nothing (the code still traces; the laptop still does). Nothing reads from Langfuse: every reasoning, action and grade is in `runs/`.
 - **Results aren't comparable across providers.** Liquid-served and self-served runs are separate arms, and cached evals never cross providers.
