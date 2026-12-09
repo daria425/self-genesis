@@ -28,6 +28,16 @@ timeline
         ADR-0014 : get_recipe labels recipe ids : earlier results not comparable
 ```
 
+## Takeaways for self-improving systems so far
+
+What we changed around the Meta Agent, and what each change did. We never told it what fix to make; we changed what it could see and do.
+The idea that the more an agent can see directly, the more capable it is, is the prevalent theme.
+
+- **Highlighting task specific constraints** Its prompt says the Task Runner is a small 1.7B model whose thinking is most of each run's cost, and that heavy instructions make it overthink. Once the Meta Agent could also see that thinking (s13), its own note said it shortened the prompt "to reduce cut-off risk", and it moved recipe parsing into code. Cut-offs fell from a fifth of runs to 0–1 per eval.
+- **Directing it to errors we want to fix** Cut-offs ("output limit reached during reasoning; no action returned") and text-only replies ("replied with text instead of a tool call") got their own names in its results. In two of the four sessions s14–s17, it wrote recovery code: when the Task Runner replies with text, re-ask for one tool call, up to 3 times. We can't prove the naming caused that (the same setup found it in some sessions and not others), but the one session without the name never found it.
+- **Its bugs should be its feedback, not our outage.** Twice a broken harness was treated as infrastructure failure and paused the session: a `NameError` (s13), and a history-trimming helper that sent malformed messages (s18). Now both are graded as failed runs, with the error shown to the Meta Agent so it can fix them.
+- **Giving it ways to check its own work.** `validate` (files parse and the harness loads) and refusing submits that changed nothing saved wasted evals. New, untested: `run_tests` tool lets it run pytest on tests it writes for its own code, so a bug like s18's can be caught before a submit spends a full eval on it.
+
 ## The loop
 
 ```mermaid
@@ -126,11 +136,11 @@ flowchart TD
 - **Meta Agent noise (run B):** three more sessions with exactly s14's setup.
 
 | session | wrote the retry fix? | best training | best held-back |
-| --- | --- | --- | --- |
-| s14 | yes, submit 1 | 0.93 | 0.89 |
-| s15 | no, prompt only | 0.97 | 0.89 |
-| s16 | no, prompt only | 0.83 | 0.89 |
-| s17 | yes, submit 2 | 0.93 | 0.95 |
+| ------- | -------------------- | ------------- | -------------- |
+| s14     | yes, submit 1        | 0.93          | 0.89           |
+| s15     | no, prompt only      | 0.97          | 0.89           |
+| s16     | no, prompt only      | 0.83          | 0.89           |
+| s17     | yes, submit 2        | 0.93          | 0.95           |
 
 - **Every session reaches about 0.9,** most of it in the first submit's prompt rewrite (0.23 → ~0.8). s14 was typical, not lucky.
 - **The retry fix is a real finding, but not the reason for the scores.** Half the sessions wrote a change to the control loop in code, unprompted and early, and kept it. That's the Meta Agent improving more than its prompt. But sessions without it score the same, so at this ceiling success can't tell the two routes apart.

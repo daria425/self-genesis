@@ -127,6 +127,8 @@ TOOLS = [
     _fn("validate", "Check harness/ as it is now, without playing a task: .json and .yaml "
         "files parse, the code passes the static check, and agent.py imports and loads. "
         "Returns 'ok' or every problem found. Call it before submit."),
+    _fn("run_tests", "Run pytest on your own test files in harness/ (test_*.py), after the "
+        "static check. Returns pass/fail and pytest's output. Plays no task."),
     _fn("read_task", "The full run of one training task: its grade, the optimal plan and every "
         "action the Task Runner took, from the latest scored harness (the baseline before your "
         "first scored submit). Use it to see why a task failed or got worse.",
@@ -173,6 +175,7 @@ class Session:
 
 Chat = Callable[..., Any]  # chat(messages, **params) -> Completion (frozen.llm.client)
 Validate = Callable[[], str]  # checks harness/ as it is on disk (frozen.runner.check.validate)
+RunTests = Callable[[], str]  # pytest on harness/ (frozen.runner.check.run_tests)
 # note -> (result the model reads, stop the session, counts as a submit: False when nothing changed)
 OnSubmit = Callable[[str], tuple[str, bool, bool]]
 ReadTask = Callable[[str], str]  # task id -> its full run (frozen.runner.digest.read_task)
@@ -189,10 +192,12 @@ NUDGE_LENGTH = ("Your last reply ran out of tokens before it said or did anythin
 
 
 def _call_tool(files: FileTools, validate: Validate | None, read_task: ReadTask | None, name: str,
-               args: dict[str, Any]) -> str:
+               args: dict[str, Any], run_tests: RunTests | None = None) -> str:
     try:
         if name == "validate":
             return validate() if validate else "error: validate is not available"
+        if name == "run_tests":
+            return run_tests() if run_tests else "error: run_tests is not available"
         if name == "read_task":
             return read_task(args["task"]) if read_task else "error: read_task is not available"
         if name == "list_files":
@@ -215,13 +220,14 @@ def _call_tool(files: FileTools, validate: Validate | None, read_task: ReadTask 
 @observe(name="meta-agent", as_type="agent")
 def run(first_message: str, client: Chat, files: FileTools, config: Config, on_submit: OnSubmit,
         max_submits: int, prompt: str | None = None, validate: Validate | None = None,
-        read_task: ReadTask | None = None, on_stuck: OnStuck | None = None,
+        read_task: ReadTask | None = None, run_tests: RunTests | None = None,
+        on_stuck: OnStuck | None = None,
         max_resets: int = MAX_RESETS, on_turn: OnTurn | None = None,
         messages: list[dict[str, Any]] | None = None, edited: bool = False) -> Session:
     """Play one session until `max_submits` submits, a submit runs out of turns (`max_turns`
     model calls since the previous one) with no reset left, or the client fails.
 
-    `on_submit`, `validate`, `read_task` and `on_stuck` are injected (like the client) so this
+    `on_submit`, `validate`, `run_tests`, `read_task` and `on_stuck` are injected (like the client) so this
     module doesn't import `frozen/`. An exception from `on_submit` ends the session and
     propagates. To resume, pass the saved `messages` (`first_message` and `prompt` are then
     unused) and `edited` if the files changed since the last submit."""
@@ -290,7 +296,7 @@ def run(first_message: str, client: Chat, files: FileTools, config: Config, on_s
                     else:
                         result = "error: submit needs a note"
                 else:
-                    result = _call_tool(files, validate, read_task, name, args)
+                    result = _call_tool(files, validate, read_task, name, args, run_tests)
                     if name in ("write_file", "edit_file", "delete_file") and not result.startswith("error"):
                         edited = True
                 span.update(output=result,

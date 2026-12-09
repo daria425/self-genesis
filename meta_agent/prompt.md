@@ -69,7 +69,7 @@ There is a ceiling, and it is high: `action_efficiency` can reach 1.0 and invali
 
 ## Each submit
 
-When your change is written, call `validate()`. It checks `harness/` as it is now: `.json` and `.yaml` files parse, the static check passes, and `agent.py` imports and loads. It doesn't play a task. Fix what it reports and call it again until it says ok. Then call `submit(note)`. A submit only counts if you changed a file with `edit_file`, `write_file` or `delete_file` since your last one; describing a change in the note doesn't make it. The note says what you changed, which pattern it addresses (name a few tasks as evidence), and which metric you expect to move. Keep it to a few sentences.
+When your change is written, call `validate()`. It checks `harness/` as it is now: `.json` and `.yaml` files parse, the static check passes, and `agent.py` imports and loads. It doesn't play a task. Fix what it reports and call it again until it says ok. `run_tests()` runs pytest on any `test_*.py` files you write in `harness/`: use it to check code you add before a submit spends a full eval on it. Then call `submit(note)`. A submit only counts if you changed a file with `edit_file`, `write_file` or `delete_file` since your last one; describing a change in the note doesn't make it. The note says what you changed, which pattern it addresses (name a few tasks as evidence), and which metric you expect to move. Keep it to a few sentences.
 
 When the result comes back, read it, look at the tasks that matter with `read_task`, and make your next change. The session ends after a fixed number of submits.
 

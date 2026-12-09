@@ -1,7 +1,7 @@
 # ADR-0017: Meta Agent runs its own tests
 
 **Date**: 2026-12-09
-**Status**: proposed
+**Status**: accepted
 **Deciders**: Daria, Claude
 
 ## Context

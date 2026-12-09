@@ -44,8 +44,8 @@ from types import SimpleNamespace
 from typing import Any
 
 from frozen.data.recipes import RecipeBook
-from frozen.runner.check import (data_problems, load_problems, outside_harness, static_problems,
-                                  validate)
+from frozen.runner.check import (data_problems, load_problems, outside_harness, run_tests,
+                                  static_problems, validate)
 from frozen.runner.digest import read_task, render, task_lines
 from frozen.runner.episode import TASK_RUNNER_MODEL, TASK_RUNNER_PROVIDER
 from frozen.runner.eval import ROOT, RUNS, harness_hash, world_hash
@@ -236,7 +236,8 @@ def meta_default(root: Path, message: str, session: str, on_submit: OnSubmit,
     client.check_supported(config.params())
     with propagate_attributes(session_id=session, tags=["meta-agent"]):
         return run(message, client, FileTools(root / "harness"), config, on_submit, max_submits,
-                   validate=lambda: validate(root), read_task=read_task, **more)
+                   validate=lambda: validate(root), run_tests=lambda: run_tests(root),
+                   read_task=read_task, **more)
 
 
 CONVERSATION = "conversation.json"  # the Meta Agent's messages, saved after every turn

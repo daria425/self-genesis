@@ -13,11 +13,16 @@
 `validate` is what the Meta Agent calls on its own work before submitting: data files parse,
 the static check, and `harness.agent` imports and loads (in a subprocess, so the edited code
 is imported fresh). It plays no task and calls no model.
+
+`run_tests` is the Meta Agent's other check (ADR-0017): pytest on its own `test_*.py` files in
+`harness/`, in a subprocess, after the same static check. The repo's pytest config is ignored,
+so only `harness/` is collected. Whether to write tests, and what they cover, is up to it.
 """
 
 import ast
 import json
 import logging
+import os
 import subprocess
 import sys
 from collections.abc import Iterable
@@ -36,6 +41,8 @@ BANNED_OS = ("remove", "unlink", "rename", "replace", "rmdir", "removedirs", "ma
 WRITE_MODES = set("wax+")
 RUNNER_NAMES = ("Harness", "Task", "Run", "request_params", "run")  # what frozen/ imports
 LOAD_TIMEOUT = 60  # seconds
+TEST_TIMEOUT = 120  # seconds for the whole pytest run
+TEST_SHOWN = 4000  # characters of pytest output shown, from the end (the summary is last)
 LOAD_SCRIPT = f"""
 import sys
 import harness.agent as agent
@@ -153,6 +160,33 @@ def validate(root: Path) -> str:
     if not problems:
         return "ok: data files parse, the static check passes, and the harness loads"
     return "\n".join(problems)
+
+
+def pytest_report(returncode: int, output: str) -> str:
+    """What `run_tests` tells the Meta Agent, from pytest's exit code and output. Pure."""
+    if returncode == 5:
+        return "no tests found: pytest collects test_*.py files in harness/"
+    text = output.strip()
+    if len(text) > TEST_SHOWN:
+        text = "…\n" + text[-TEST_SHOWN:]
+    head = "ok: all tests pass" if returncode == 0 else "tests failed"
+    return f"{head}\n{text}"
+
+
+def run_tests(root: Path) -> str:
+    """The Meta Agent's `run_tests` tool: pytest on harness/ only, after the static check.
+    `root` is the repo root (the one holding harness/)."""
+    problems = static_problems(root / "harness")
+    if problems:  # don't run code the static check rejects
+        return "not run: the static check fails\n" + "\n".join(problems)
+    cmd = [sys.executable, "-m", "pytest", "harness", "-q", "-c", os.devnull,
+           "--rootdir", str(root), "-p", "no:cacheprovider"]
+    try:
+        done = subprocess.run(cmd, cwd=root, capture_output=True, text=True, timeout=TEST_TIMEOUT,
+                              env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1"})
+    except subprocess.TimeoutExpired:
+        return f"tests took over {TEST_TIMEOUT} s and were stopped"
+    return pytest_report(done.returncode, done.stdout + done.stderr)
 
 
 if __name__ == "__main__":  # python -m frozen.runner.check <task_id>: the smoke run

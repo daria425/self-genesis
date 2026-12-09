@@ -155,6 +155,12 @@ def test_validate_reports_back_to_the_model(files):
                                   "content": "tools.json: bad"}
 
 
+def test_run_tests_reports_back_to_the_model(files):
+    client = Script([call("run_tests")], [EDIT, call("submit", note="ok")])
+    play(client, files, run_tests=lambda: "tests failed\n1 failed")
+    assert client.seen[1][-1]["content"] == "tests failed\n1 failed"
+
+
 def test_read_task_reports_back_to_the_model(files):
     client = Script([call("read_task", task="torch")], [EDIT, call("submit", note="ok")])
     play(client, files, read_task=lambda task: f"run of {task}")

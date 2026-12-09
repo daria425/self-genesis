@@ -6,7 +6,8 @@ from pathlib import Path
 
 import pytest
 
-from frozen.runner.check import outside_harness, problems_in, validate
+from frozen.runner.check import (TEST_SHOWN, outside_harness, problems_in, pytest_report, run_tests,
+                                 validate)
 
 
 @pytest.mark.parametrize("src", [
@@ -94,3 +95,51 @@ def test_code_the_static_check_rejects_is_reported_and_not_imported(repo):
     agent.write_text("import subprocess\nraise SystemExit('imported')\n" + agent.read_text())
     out = validate(repo)
     assert "imports subprocess" in out and "does not load" not in out
+
+
+# --- run_tests: pytest on the Meta Agent's own tests ------------------------------------
+
+TRIM = """
+def trim(messages):
+    pairs = [(messages[i], messages[i + 1]) for i in range(2, len(messages) - 1, 2)]
+    out = messages[:2]
+    out.extend(pairs[-4:])  # s18 submit 2: adds the tuples, not the messages
+    return out
+"""
+
+TRIM_TEST = """
+from harness.trim import trim
+
+def test_trim_keeps_only_messages():
+    history = [{"role": "system"}, {"role": "user"}] + [{"role": "x"}] * 12
+    assert all(isinstance(m, dict) for m in trim(history))
+"""
+
+
+def test_run_tests_reports_a_failing_test_of_a_harness_helper(repo):
+    (repo / "harness" / "trim.py").write_text(TRIM)
+    (repo / "harness" / "test_trim.py").write_text(TRIM_TEST)
+    out = run_tests(repo)
+    assert out.startswith("tests failed") and "test_trim_keeps_only_messages" in out
+    (repo / "harness" / "trim.py").write_text(TRIM.replace(
+        "out.extend(pairs[-4:])", "out.extend(m for p in pairs[-4:] for m in p)"))
+    assert run_tests(repo).startswith("ok: all tests pass")
+    assert not (repo / ".pytest_cache").exists()
+
+
+def test_run_tests_collects_only_harness(repo):
+    (repo / "tests").mkdir()
+    (repo / "tests" / "test_ours.py").write_text("def test_ours():\n    assert False\n")
+    assert run_tests(repo).startswith("no tests found")
+
+
+def test_run_tests_does_not_run_code_the_static_check_rejects(repo):
+    (repo / "harness" / "test_peek.py").write_text("import frozen.sim\ndef test_x():\n    pass\n")
+    out = run_tests(repo)
+    assert out.startswith("not run") and "imports frozen.sim" in out
+
+
+def test_pytest_report_keeps_the_end_of_long_output():
+    out = pytest_report(1, "x" * (TEST_SHOWN + 50) + "1 failed")
+    assert out.startswith("tests failed\n…") and out.endswith("1 failed")
+    assert len(out) < TEST_SHOWN + 30

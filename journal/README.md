@@ -18,4 +18,4 @@
 | [0014](0014-get-recipe-labels-calls.md) | get_recipe lines start with the call that uses them | accepted | 2026-12-08 |
 | [0015](0015-baseline-at-scale.md) | A baseline at scale on the fixed world | accepted | 2026-12-09 |
 | [0016](0016-task-runner-on-own-gpu.md) | Task Runner served on our own GPU | accepted | 2026-12-09 |
-| [0017](0017-meta-agent-runs-its-own-tests.md) | Meta Agent runs its own tests | proposed | 2026-12-09 |
+| [0017](0017-meta-agent-runs-its-own-tests.md) | Meta Agent runs its own tests | accepted | 2026-12-09 |
