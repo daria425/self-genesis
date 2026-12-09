@@ -21,7 +21,11 @@ timeline
         s11 : best verdict hidden, edit_file tool : 0.68
         s12 : long-run reliability (worktree, resume, pauses) : 0.63, overthinking found
         s13 : Meta Agent sees lfm's thinking, cut-offs named : harness crashes scored as failures : 0.42 (3 submits)
-        s14 : text-only replies named and counted : 0.89 — best so far
+        s14 : text-only replies named and counted : 0.89
+    section same setup, repeated (noise)
+        s15–s17 : identical to s14 : 0.89–0.95, so s14 was typical, not lucky
+    section world fix
+        ADR-0014 : get_recipe labels recipe ids : earlier results not comparable
 ```
 
 ## The loop
@@ -98,7 +102,7 @@ One session is one conversation. Every submit is scored and the result comes bac
 
 - **s13:** with thinking visible, the Meta Agent's own note says it shortened the prompt "to reduce cut-off risk", and it moved recipe parsing into a code tool. Cut-offs fell to 0–1 per eval. A new failure took their place: on the hardest tasks, after ~70 calls, lfm ended with a text "status update" instead of an action. Its best held-back was 0.42 (3 submits).
 - **A crash is the Meta Agent's mistake, not ours:** one s13 submit raised a `NameError` on every task, and the runner treated that like a provider outage and paused. Now a crashing harness is scored as failed runs, with the error and line shown to the Meta Agent.
-- **s14:** text-only replies got their own name and count, like cut-offs. In its very first submit, the Meta Agent added recovery: when lfm replies with text instead of an action, re-ask for one tool call (cut-offs aren't covered; see below). That's the lever we had kept as a possible hint. It found it unprompted. Best: **training 0.93, held-back 0.89**, the best lfm result so far, at about $0.80 per submit. From submit 5 on, no run ended without an action.
+- **s14:** text-only replies got their own name and count, like cut-offs. In its very first submit, the Meta Agent added recovery: when lfm replies with text instead of an action, re-ask for one tool call (cut-offs aren't covered; see below). That's the lever we had kept as a possible hint. It found it unprompted. We can't credit the naming for that, though: s14's first message was identical to s13's (both reused one cached baseline), so the difference is the Meta Agent's own variance. Best: **training 0.93, held-back 0.89**, the best lfm result so far, at about $0.80 per submit. From submit 5 on, no run ended without an action.
 - **How s14's recovery works:** the bare harness ends a run as soon as lfm's reply has no usable tool call. s14's Meta Agent changed that: if lfm replied with text instead, the harness keeps the reply, tells lfm "respond with exactly one tool call", and asks again, up to 3 times in a row. The count resets after every real action. A cut-off reply holds only reasoning and no text, so it isn't re-asked and still ends the run. Cut-offs are rare now (2 of ~245 runs in five repeat evals of s14's best), so this gap costs little.
 
 ```mermaid
@@ -116,8 +120,34 @@ flowchart TD
 
 - **What's still flat:** action efficiency stays around 0.6–0.7. lfm now finishes almost every task, but not with tight plans. At this level, submits differ by one task out of 30, which is noise.
 
+**How much is noise? (runs A and B)**
+
+- **Task Runner noise (run A):** s14's best harness, evaluated 5 times: training 0.87–0.93, held-back 0.84–0.89. One task either way is noise, and the same harness can move held-back by two.
+- **Meta Agent noise (run B):** three more sessions with exactly s14's setup.
+
+| session | wrote the retry fix? | best training | best held-back |
+| --- | --- | --- | --- |
+| s14 | yes, submit 1 | 0.93 | 0.89 |
+| s15 | no, prompt only | 0.97 | 0.89 |
+| s16 | no, prompt only | 0.83 | 0.89 |
+| s17 | yes, submit 2 | 0.93 | 0.95 |
+
+- **Every session reaches about 0.9,** most of it in the first submit's prompt rewrite (0.23 → ~0.8). s14 was typical, not lucky.
+- **The retry fix is a real finding, but not the reason for the scores.** Half the sessions wrote a change to the control loop in code, unprompted and early, and kept it. That's the Meta Agent improving more than its prompt. But sessions without it score the same, so at this ceiling success can't tell the two routes apart.
+- **Caveats on the retry fix:**
+  - Retrying on an unusable reply is a common pattern, so the Meta Agent found the right known fix, not a new idea.
+  - The results name the failure outright ("replied with text instead of a tool call"), which points straight at it. s13, the one session run without that name, didn't find it.
+  - Whether it makes runs more robust (fewer runs ending without an action, steadier scores across repeat evals) is still untested.
+
+**A bug in our world (ADR-0014)**
+
+- `get_recipe` listed recipes as `dye_light_gray_wool: ...`, and nothing said the first word was a recipe id. lfm took ids for item names: in s15 it called `get_recipe("dye_light_gray_wool")` 80+ times, and s15's best submit was a prompt warning about exactly that. Lines now say `craft recipe id dye_light_gray_wool: ...` or `smelt iron_ore: ...`.
+- On the bare harness, crafting or smelting with the wrong kind of name dropped from 29 to 10 per eval.
+- Everything above ran on the old wording, so the next sessions start a new baseline.
+
 ## Next
 
 - **Efficiency:** the success ceiling is nearly reached; plans aren't getting tighter.
-- **Frontier Meta Agent:** swap only the improver and compare against s14.
+- **A baseline at scale:** five or more lfm + qwen sessions on the fixed world, each best re-evaluated, so later setups are compared on spreads rather than single runs.
+- **Frontier Meta Agent:** swap only the improver and compare against that baseline.
 - **Longer runs:** memory or compaction for the Meta Agent's growing context.
