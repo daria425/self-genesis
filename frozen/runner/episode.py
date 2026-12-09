@@ -30,7 +30,7 @@ from langfuse import get_client
 
 from frozen.data.recipes import RecipeBook
 from frozen.grader.grader import Grade, grade, to_dict
-from frozen.llm.client import OpenRouterChat
+from frozen.llm.client import OpenRouterChat, chat_for
 from frozen.sim.sim import Sim
 from frozen.solver.solver import solve
 from harness.agent import Harness, Run, Task, request_params, run
@@ -219,7 +219,7 @@ def run_episode(
     """
     book = book or RecipeBook()
     harness = harness or Harness.load()
-    client = client or OpenRouterChat()
+    client = client or chat_for(provider)
     if preflight:
         client.check_supported({**request_params(harness), "model": model, "provider": provider})
     plan = solve(task.target, task.start, book)

@@ -9,6 +9,7 @@ from frozen.llm.client import (
     MAX_BUDGET_WAITS,
     MAX_RETRIES,
     OpenRouterChat,
+    SelfHostedChat,
     UnsupportedParameters,
     backoff,
     classify,
@@ -16,6 +17,7 @@ from frozen.llm.client import (
     missing_parameters,
     parse_body,
     required_parameters,
+    self_hosted_body,
 )
 
 MODEL = "qwen/qwen3.7-flash"
@@ -250,3 +252,54 @@ def test_credits_left_is_bought_minus_used():
     script = Script(httpx.Response(200, json={"data": {"total_credits": 35, "total_usage": 33.25}}))
     assert chat(script).credits_left() == 1.75
     assert script.requests[0].url.path.endswith("/credits")
+
+
+# --- our own vLLM server (ADR-0016) ---------------------------------------------
+
+LFM = "liquid/lfm-3-1.7b"
+
+
+def vllm_body(**message):
+    """What vLLM returns: no provider, reasoning under `reasoning_content`, no cost."""
+    return {"model": LFM, "choices": [{"finish_reason": "tool_calls", "message": {
+                "role": "assistant", "content": None, "reasoning_content": "think",
+                "tool_calls": [{"id": "c1", "type": "function",
+                                "function": {"name": "inventory", "arguments": "{}"}}],
+                **message}}],
+            "usage": {"prompt_tokens": 1_000_000, "completion_tokens": 1_000_000}}
+
+
+def test_self_hosted_body_drops_routing_maps_effort_and_caps_like_liquid():
+    params = {"model": LFM, "provider": "self", "temperature": 0, "tools": [],
+              "reasoning": {"effort": "medium"}}
+    body = self_hosted_body(MESSAGES, params)
+    assert body == {"model": LFM, "temperature": 0, "tools": [], "reasoning_effort": "medium",
+                    "max_tokens": 8192, "messages": MESSAGES}
+    assert self_hosted_body(MESSAGES, {**params, "max_tokens": 100})["max_tokens"] == 100
+
+
+def test_self_hosted_call_reads_vllm_reply_and_prices_it_at_liquid_rates():
+    """The real call path: preflight against /models, then one chat call."""
+    script = Script(httpx.Response(200, json={"data": [{"id": LFM}]}),
+                    httpx.Response(200, json=vllm_body()))
+    client = SelfHostedChat("k", base_url="http://gpu/v1", transport=httpx.MockTransport(script))
+    client.check_supported({"model": LFM, "provider": "self"})
+    c = client(MESSAGES, model=LFM, provider="self", reasoning={"effort": "medium"})
+    assert c.error is None and c.provider == "self" and c.reasoning == "think"
+    assert c.tool_calls[0]["function"]["name"] == "inventory"
+    assert c.usage["cost"] == pytest.approx(0.28)  # 1M in at $0.08 + 1M out at $0.20
+    sent = json.loads(script.requests[1].content)
+    assert "provider" not in sent and sent["reasoning_effort"] == "medium"
+
+
+def test_self_hosted_preflight_fails_when_the_model_isnt_served():
+    script = Script(httpx.Response(200, json={"data": [{"id": "LiquidAI/LFM3-1.7B"}]}))
+    client = SelfHostedChat("k", base_url="http://gpu/v1", transport=httpx.MockTransport(script))
+    with pytest.raises(UnsupportedParameters, match="not served"):
+        client.check_supported({"model": LFM, "provider": "self"})
+
+
+def test_self_hosted_still_rejects_a_different_served_model():
+    script = Script(httpx.Response(200, json={**vllm_body(), "model": "other"}))
+    client = SelfHostedChat("k", base_url="http://gpu/v1", transport=httpx.MockTransport(script))
+    assert client(MESSAGES, model=LFM, provider="self").error_kind == "infra"

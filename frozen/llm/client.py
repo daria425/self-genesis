@@ -19,13 +19,16 @@ Every call either uses exactly the parameters asked for or fails with a clear re
 
 Failures don't raise: the call returns a `Completion` with `error_kind` set, so the
 harness can map it to a run status without importing anything from `frozen/`.
+
+`SelfHostedChat` is the same client for our own vLLM server (ADR-0016): provider `self`, no
+OpenRouter routing, cost priced at Liquid's OpenRouter rates so it stays comparable.
 """
 
 import logging
 import os
 import time
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, Literal
 
 import httpx
@@ -125,9 +128,10 @@ def is_provider(served_name: str | None, provider: str) -> bool:
     return served_name is not None and served_name.lower().replace(" ", "-") == provider
 
 
-def parse_body(body: Any, requested_model: str, requested_provider: str) -> Completion:
+def parse_body(body: Any, requested_model: str, requested_provider: str,
+               check_provider: bool = True) -> Completion:
     """A 200 response body -> Completion. Missing choices or a different model or provider is
-    infra."""
+    infra. Our own server names no provider, so `check_provider=False` skips that check."""
     if not isinstance(body, dict):
         return Completion(error=f"response is not a JSON object: {body!r}", error_kind="infra")
     provider, model = body.get("provider"), body.get("model")
@@ -139,7 +143,7 @@ def parse_body(body: Any, requested_model: str, requested_provider: str) -> Comp
     if model != requested_model:
         return Completion(error=f"served model {model!r}, requested {requested_model!r}",
                           error_kind="infra", provider=provider, model=model, usage=usage)
-    if not is_provider(provider, requested_provider):
+    if check_provider and not is_provider(provider, requested_provider):
         return Completion(error=f"served by {provider!r}, pinned {requested_provider!r}",
                           error_kind="infra", provider=provider, model=model, usage=usage)
     choice = choices[0]
@@ -151,8 +155,8 @@ def parse_body(body: Any, requested_model: str, requested_provider: str) -> Comp
         content=message.get("content"),
         finish_reason=choice.get("finish_reason"),
         tool_calls=tuple(message.get("tool_calls") or ()),
-        reasoning=message.get("reasoning"),
-        provider=provider,
+        reasoning=message.get("reasoning") or message.get("reasoning_content"),  # vLLM: either
+        provider=provider or requested_provider,
         model=model,
         usage=usage,
     )
@@ -222,7 +226,7 @@ class OpenRouterChat:
             metadata={k: v for k, v in params.items()
                       if k != "model" and not isinstance(v, (str, int, float, bool))},
         ) as generation:
-            completion = self._send(request_body(messages, params), model, params["provider"])
+            completion = self._send(self._body(messages, params), model, params["provider"])
             generation.update(
                 output={"content": completion.content, "tool_calls": list(completion.tool_calls),
                         "reasoning": completion.reasoning},
@@ -233,6 +237,12 @@ class OpenRouterChat:
                 **({"level": "ERROR", "status_message": completion.error} if completion.error else {}),
             )
         return completion
+
+    def _body(self, messages: list[dict], params: Mapping[str, Any]) -> dict[str, Any]:
+        return request_body(messages, params)
+
+    def _parse(self, body: Any, model: str, provider: str) -> Completion:
+        return parse_body(body, model, provider)
 
     def _send(self, body: dict[str, Any], model: str, provider: str) -> Completion:
         """POST with the retry policy. Returns after success, a timeout, or a final failure."""
@@ -245,7 +255,7 @@ class OpenRouterChat:
             else:
                 if response.status_code == 200:
                     try:
-                        return parse_body(response.json(), model, provider)
+                        return self._parse(response.json(), model, provider)
                     except ValueError as e:
                         return Completion(error=f"invalid JSON body: {e}", error_kind="infra")
                 verdict = classify(response.status_code, response.text)
@@ -269,6 +279,68 @@ class OpenRouterChat:
             wait = backoff(attempt, retry_after)
             log.warning("retry %d/%d in %.1fs after %s", attempt, MAX_RETRIES, wait, error)
             self._sleep(wait)
+
+
+# --- our own vLLM server (ADR-0016) ----------------------------------------------------
+
+SELF = "self"  # the provider name for our own server
+# Liquid's endpoint on OpenRouter for liquid/lfm-3-1.7b, read 2026-12-09: replies are capped at
+# 8192 tokens (that cap is what makes cut-offs), and tokens cost $0.08 / $0.20 per million.
+LIQUID_MAX_TOKENS = 8192
+LIQUID_PRICE_PER_TOKEN = {"prompt": 0.08e-6, "completion": 0.20e-6}
+
+
+def self_hosted_body(messages: list[dict], params: Mapping[str, Any]) -> dict[str, Any]:
+    """The JSON we POST to vLLM. OpenRouter's `provider` goes; its `reasoning.effort` becomes
+    OpenAI's `reasoning_effort`; `max_tokens` defaults to Liquid's cap. Pure."""
+    body = {k: v for k, v in params.items() if k not in ("provider", "reasoning")}
+    effort = (params.get("reasoning") or {}).get("effort")
+    if effort is not None:
+        body["reasoning_effort"] = effort
+    body.setdefault("max_tokens", LIQUID_MAX_TOKENS)
+    return {**body, "messages": messages}
+
+
+def liquid_cost(usage: Mapping[str, Any]) -> float:
+    """What the call would have cost on Liquid via OpenRouter. Pure."""
+    return (usage.get("prompt_tokens", 0) * LIQUID_PRICE_PER_TOKEN["prompt"]
+            + usage.get("completion_tokens", 0) * LIQUID_PRICE_PER_TOKEN["completion"])
+
+
+class SelfHostedChat(OpenRouterChat):
+    """`OpenRouterChat` for our own vLLM server: `TASK_RUNNER_URL` (ending in /v1) and
+    `TASK_RUNNER_KEY` from the environment. vLLM must serve the model under its OpenRouter id
+    (`--served-model-name liquid/lfm-3-1.7b`), so the served-model check still holds."""
+
+    def __init__(self, api_key: str | None = None, *, base_url: str | None = None, **kw: Any):
+        super().__init__(api_key or os.environ["TASK_RUNNER_KEY"],
+                         base_url=base_url or os.environ["TASK_RUNNER_URL"], **kw)
+
+    def check_supported(self, params: Mapping[str, Any]) -> None:
+        """Raise UnsupportedParameters unless the server serves `params["model"]`. vLLM takes
+        every parameter we send; whether it honours them is checked by the parity probe."""
+        response = self._http.get("/models")
+        response.raise_for_status()
+        served = {m["id"] for m in response.json()["data"]}
+        if params["model"] not in served:
+            raise UnsupportedParameters(f"{params['model']} not served; server has {sorted(served)}")
+
+    def credits_left(self) -> float:
+        raise NotImplementedError("our own server has no credits; it's billed by the hour")
+
+    def _body(self, messages: list[dict], params: Mapping[str, Any]) -> dict[str, Any]:
+        return self_hosted_body(messages, params)
+
+    def _parse(self, body: Any, model: str, provider: str) -> Completion:
+        completion = parse_body(body, model, provider, check_provider=False)
+        if completion.usage and "cost" not in completion.usage:
+            return replace(completion, usage={**completion.usage, "cost": liquid_cost(completion.usage)})
+        return completion
+
+
+def chat_for(provider: str) -> OpenRouterChat:
+    """The Task Runner's client for a provider: our own server for `self`, else OpenRouter."""
+    return SelfHostedChat() if provider == SELF else OpenRouterChat()
 
 
 def _usage_details(usage: Mapping[str, Any]) -> dict[str, int]:

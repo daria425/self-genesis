@@ -27,7 +27,7 @@ from typing import Any
 from langfuse import get_client, propagate_attributes
 
 from frozen.data.recipes import RecipeBook
-from frozen.llm.client import OpenRouterChat
+from frozen.llm.client import OpenRouterChat, chat_for
 from frozen.runner.episode import TASK_RUNNER_MODEL, TASK_RUNNER_PROVIDER, run_episode
 from frozen.tasks.tasks import Bucket, TaskSpec, load
 from harness.agent import Harness, Task, request_params
@@ -165,7 +165,7 @@ def run_eval(
     iteration's evals sit together.
     """
     harness = harness or Harness.load()
-    client = client or OpenRouterChat()
+    client = client or chat_for(provider)
     book = book or RecipeBook()
     # build the lazy indexes before threads share the book
     book.all(), book.get("stick"), book.smelting_for("iron_ore"), book.raw_items
