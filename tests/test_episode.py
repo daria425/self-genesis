@@ -7,7 +7,7 @@ import pytest
 from frozen.data.recipes import RecipeBook
 from frozen.grader.grader import Grade
 from frozen.llm.client import Completion, UnsupportedParameters
-from frozen.runner.episode import CUT_OFF, blame, run_episode, run_error, scores, usage, verdict
+from frozen.runner.episode import BAD_REQUEST, CUT_OFF, blame, run_episode, run_error, scores, usage, verdict
 from harness.agent import Harness, Task
 
 HARNESS = Harness(prompt="SYSTEM", tools=[],
@@ -162,6 +162,8 @@ def test_infra_error_only_reports_status():
     # the harness's label can't hide an infra failure or a timeout...
     ("done", "infra", False, "infra_error"),
     ("unparseable", "timeout", False, "timeout"),
+    # ...and a request the server rejected as invalid is the harness's fault, not infra
+    ("infra_error", "request", False, "crashed"),
     # ...or a hit step cap
     ("done", None, True, "step_cap"),
     # ...and it can't claim one without evidence: an unconfirmed claim is "stopped"
@@ -208,6 +210,18 @@ def test_a_harness_that_raises_is_graded_as_crashed_with_its_line(book, monkeypa
     assert (g["status"], g["success"], g["excluded"]) == ("crashed", False, False)
     assert g["error"] == "harness crashed: NameError: name 'act_twice' is not defined (harness/agent.py:3)"
     assert g["steps"] == 1  # the run up to the crash is kept
+
+
+def test_a_request_the_server_rejects_is_graded_as_crashed_not_excluded(book):
+    """s18 submit 2: the bare harness reports `infra_error`, the runner grades it `crashed`."""
+    rejected = Completion(error="HTTP 400: messages.2 Input should be a valid dictionary",
+                          error_kind="request")
+    ep = run_episode(Task("stick"), HARNESS, Recorder([turn("gather", "oak_log"), rejected]), book)
+    g = ep.report["grade"]
+    assert ep.report["harness_status"] == "infra_error"
+    assert (g["status"], g["excluded"], g["steps"]) == ("crashed", False, 1)
+    assert g["error"] == (f"{BAD_REQUEST}: HTTP 400: messages.2 Input should be a valid "
+                          "dictionary")
 
 
 def test_an_error_in_our_code_still_propagates(book, monkeypatch):

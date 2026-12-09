@@ -16,6 +16,9 @@ Every call either uses exactly the parameters asked for or fails with a clear re
   short outage or a rate limit doesn't end a run
 - 402 `in_flight_budget_exhausted` (too much in flight for the account balance) is waited out,
   up to `MAX_BUDGET_WAITS` times: it clears as other calls finish. Other 402s fail.
+- 400, 413 and 422 say the request itself is invalid (a malformed message, too long a
+  context): error kind `request`, never retried. The caller built that request, so for the
+  Task Runner it's the harness's fault, not infra. Every other failure is `infra`.
 
 Failures don't raise: the call returns a `Completion` with `error_kind` set, so the
 harness can map it to a run status without importing anything from `frozen/`.
@@ -41,12 +44,13 @@ REQUEST_TIMEOUT = 120.0  # seconds to wait for a reply; a timeout ends the run a
 CONNECT_TIMEOUT = 10.0
 MAX_RETRIES = 4
 RETRY_STATUSES = frozenset({429, 502, 503, 504})
+REQUEST_STATUSES = frozenset({400, 413, 422})  # the request is invalid: the caller's fault
 MAX_BACKOFF = 120.0
 FIRST_BACKOFF = 5.0
 MAX_BUDGET_WAITS = 20
 BUDGET_EXHAUSTED = "in_flight_budget_exhausted"
 
-ErrorKind = Literal["timeout", "infra"]
+ErrorKind = Literal["timeout", "infra", "request"]
 
 
 @dataclass(frozen=True)
@@ -68,7 +72,8 @@ class UnsupportedParameters(Exception):
     """No endpoint of the model's pinned provider supports every parameter we would send."""
 
 
-def classify(outcome: int | BaseException, body: str = "") -> Literal["retry", "wait", "timeout", "infra"]:
+def classify(outcome: int | BaseException,
+             body: str = "") -> Literal["retry", "wait", "timeout", "request", "infra"]:
     """What to do after a failed attempt: an HTTP status code (with its body) or the exception
     raised. `wait` is for the in-flight spending budget, which has its own, longer allowance."""
     if outcome == 402 and BUDGET_EXHAUSTED in body:
@@ -79,6 +84,8 @@ def classify(outcome: int | BaseException, body: str = "") -> Literal["retry", "
         return "retry"
     if isinstance(outcome, int) and outcome in RETRY_STATUSES:
         return "retry"
+    if isinstance(outcome, int) and outcome in REQUEST_STATUSES:
+        return "request"
     return "infra"
 
 
@@ -264,6 +271,8 @@ class OpenRouterChat:
 
             if verdict == "timeout":
                 return Completion(error=error, error_kind="timeout")
+            if verdict == "request":
+                return Completion(error=error, error_kind="request")
             if verdict == "wait":
                 if waits >= MAX_BUDGET_WAITS:
                     return Completion(error=error, error_kind="infra")

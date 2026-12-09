@@ -14,6 +14,9 @@ timed, routed, graded or scored:
 - a harness that raises while playing: the run is graded as it stands, status `crashed`, with
   the error and the harness line it came from (`blame`). An error raised in our own code
   still propagates, and the eval runner counts it as a runner crash.
+- a harness whose last model call the server rejected as invalid (client error kind
+  `request`: HTTP 400, 413, 422) is graded `crashed` too, with the server's message: it built
+  that request. It isn't `infra_error`, which would leave it out of scoring.
 
 The eval runner (Phase 7) loops this over a task set.
 """
@@ -56,6 +59,11 @@ CUT_OFF = "output limit reached during reasoning; no action returned"
 TEXT_REPLY = "replied with text instead of a tool call"
 TEXT_SHOWN = 200  # characters of the reply shown in the error
 
+# The error of a run whose last model call the server rejected as invalid (s18 submit 2: a
+# history-trimming helper put tuples in `messages`, and vLLM answered HTTP 400 from step 5 on).
+# The server's message follows.
+BAD_REQUEST = "harness sent a request the model server rejected"
+
 HARNESS_CODE = Path(inspect.getfile(Harness)).resolve().parent  # the harness/ that is playing
 OUR_CODE = Path(__file__).resolve().parents[1]               # frozen/
 
@@ -80,7 +88,8 @@ def verdict(harness_status: str, last_error_kind: str | None, refused: bool,
 
     `last_error_kind` is the frozen client's `error_kind` on the run's last model call;
     `refused` is whether the sim refused an action at the step cap. Pure.
-    - the last call failed: `infra_error` or `timeout`, whatever the harness says
+    - the last call failed: `infra_error` or `timeout`, whatever the harness says; the
+      server rejected it as invalid (`request`): `crashed`, since the harness built it
     - the harness raised: `crashed`
     - the sim refused an action at the cap: `step_cap`
     - otherwise the harness's own `done` / `unparseable` is kept; any other label it claims
@@ -91,7 +100,7 @@ def verdict(harness_status: str, last_error_kind: str | None, refused: bool,
         return "infra_error"
     if last_error_kind == "timeout":
         return "timeout"
-    if crashed:
+    if crashed or last_error_kind == "request":
         return "crashed"
     if refused:
         return "step_cap"
@@ -242,10 +251,14 @@ def run_episode(
             crashed = True
             outcome = Run("crashed", (), f"harness crashed: {type(e).__name__}: {e} ({where})")
         last = watched.last
-        status = verdict(outcome.status, getattr(last, "error_kind", None),
-                         any(r.step == 0 for r in sim.log), crashed)
-        error = last.error if status in ("infra_error", "timeout") \
-            else run_error(status, outcome.error, watched.calls)
+        last_kind = getattr(last, "error_kind", None)
+        status = verdict(outcome.status, last_kind, any(r.step == 0 for r in sim.log), crashed)
+        if status in ("infra_error", "timeout"):
+            error = last.error
+        elif last_kind == "request" and not crashed:
+            error = f"{BAD_REQUEST}: {last.error}"
+        else:
+            error = run_error(status, outcome.error, watched.calls)
         if status != outcome.status:
             log.warning("episode %s: harness said %s, runner says %s",
                         task.target, outcome.status, status)
