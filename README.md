@@ -1,7 +1,6 @@
-# Self-Genesis: Can an agentic system improve its own performance?
+# Self-Genesis: self-improvement in a Minecraft crafting world
 
-This project is motivated by the question: can a cheap model modify its own harness to match or beat a SOTA model in the execution of a task?
-In other words, can Qwen 3.7 outperform Opus when tasked with **optimally** crafting Minecraft glowstone?
+This project explores self-improvement in AI systems through the lens of Minecraft crafting. A small model plays crafting tasks in a simulated world, and a second model reads how it did and rewrites the prompts, tools and code around it, without touching its weights. Every change is scored against tasks the improver never sees.
 
 Run-by-run details live in the git history and `journal/`.
 
@@ -9,15 +8,14 @@ Run-by-run details live in the git history and `journal/`.
 
 _Last updated 2026-12-10, after sessions s28–s31._
 
-| Setup                                         | Who plays       | Harness              | Train success | Train efficiency | Held-back success | Held-back efficiency |
-| --------------------------------------------- | --------------- | -------------------- | :-----------: | :--------------: | :---------------: | :------------------: |
-| **Bare lfm**                                  | lfm-3-1.7b      | bare                 |   0.23–0.33   |    0.72–0.76     |     0.11–0.21     |      0.37–0.43       |
-| **Bare Opus**                                 | Claude Opus 5.5 | bare                 |     1.00      |       0.95       |    not run yet    |     not run yet      |
-| **Latest runs: lfm, harness improved by qwen** |                 |                      |               |                  |                   |                      |
-| s28                                           | lfm-3-1.7b      | best of the session  |     0.93      |       0.66       |       0.95        |         0.65         |
-| s29                                           | lfm-3-1.7b      | best of the session  |     0.93      |       0.69       |       0.95        |         0.67         |
-| s30                                           | lfm-3-1.7b      | best of the session  |     0.90      |       0.69       |       0.89        |         0.60         |
-| s31                                           | lfm-3-1.7b      | best of the session  |     0.97      |       0.67       |       0.95        |         0.59         |
+| Setup                                          | Who plays  | Harness             | Train success | Train efficiency | Held-back success | Held-back efficiency |
+| ---------------------------------------------- | ---------- | ------------------- | :-----------: | :--------------: | :---------------: | :------------------: |
+| **Bare lfm**                                   | lfm-3-1.7b | bare                |   0.23–0.33   |    0.72–0.76     |     0.11–0.21     |      0.37–0.43       |
+| **Latest runs: lfm, harness improved by qwen** |            |                     |               |                  |                   |                      |
+| s28                                            | lfm-3-1.7b | best of the session |     0.93      |       0.66       |       0.95        |         0.65         |
+| s29                                            | lfm-3-1.7b | best of the session |     0.93      |       0.69       |       0.95        |         0.67         |
+| s30                                            | lfm-3-1.7b | best of the session |     0.90      |       0.69       |       0.89        |         0.60         |
+| s31                                            | lfm-3-1.7b | best of the session |     0.97      |       0.67       |       0.95        |         0.59         |
 
 **How to read it**
 
@@ -27,9 +25,7 @@ _Last updated 2026-12-10, after sessions s28–s31._
 - **Bare** means the starting harness: a plain prompt and loop, no changes by the Meta Agent.
 - **Latest runs** are the sessions this section currently tracks; each row is one eval of that session's best harness. Bare lfm's ranges are the spread over 2 repeat evals.
 
-**Where we are:** qwen's harness changes take lfm from solving about 1 task in 4 to about 9 in 10. Efficiency is the gap: ~0.67 against Opus's 0.95.
-
-_Caveat:_ the Opus row ran on 2026-12-01, before a fix to how `get_recipe` labels recipe ids (ADR-0014). Same tasks, slightly different tool output. It hasn't been rerun since.
+**Where we are:** qwen's harness changes take lfm from solving about 1 task in 4 to about 9 in 10. Efficiency is the gap: it has stayed around 0.67 across sessions.
 
 ## Timeline
 
@@ -109,9 +105,33 @@ One session is one conversation. Every submit is scored and the result comes bac
 - **Best:** a submit becomes the best if it solves more training tasks (or as many, more efficiently) and no fewer held-back ones.
 - **Long runs:** each session runs in its own git worktree. It can pause on low credits and resume later, and it resets the harness when the Meta Agent gets stuck.
 
+### Starting tools
+
+**Task Runner.**
+
+| Tool               | What it does                                      | Costs a step |
+| ------------------ | ------------------------------------------------- | :----------: |
+| `get_recipe(item)` | Lists every recipe that makes `item`, with its id |     yes      |
+| `gather(resource)` | Collects one raw resource (some need a pickaxe)   |     yes      |
+| `craft(recipe_id)` | Runs one crafting recipe once                     |     yes      |
+| `smelt(item)`      | Smelts one item; needs fuel in the inventory      |     yes      |
+| `inventory()`      | Shows what it is holding                          |     yes      |
+| `done()`           | Stops playing                                     |      no      |
+
+**Meta Agent.**
+
+| Tool                                     | What it does                                                                                  |
+| ---------------------------------------- | --------------------------------------------------------------------------------------------- |
+| `list_files`, `read_file`                | Look at the harness                                                                           |
+| `write_file`, `edit_file`, `delete_file` | Change the harness (only files inside `harness/`)                                             |
+| `validate`                               | Checks the harness loads (files parse, code passes the static check) without playing a task   |
+| `run_tests`                              | Runs pytest on tests it wrote for its own code                                                |
+| `read_task(task)`                        | The full run of one training task: its grade, the optimal plan and every action taken         |
+| `submit(note)`                           | Scores the current harness on the training tasks; the result comes back into the conversation |
+
 ## Next
 
 - **A spread for the efficiency arm:** re-evaluate each s28–s31 best three times, as for the earlier baselines.
-- **Frontier Meta Agent:** swap only the improver (Claude Opus 5.5) on the same setup, four sessions, and compare against s28–s31.
+- **Frontier Meta Agent:** swap only the improver (GPT-6.2-sol) on the same setup, four sessions, and compare against s28–s31.
 - **Training lfm itself:** move the best harness's habits into lfm's weights (LoRA), trained on a pool of 331 tasks outside the eval (built). Changed worlds (renamed items, changed rules) come with it, to tell learned habits from a memorised world.
 - **Longer runs:** memory or compaction for the Meta Agent's growing context.

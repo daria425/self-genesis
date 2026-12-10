@@ -104,7 +104,7 @@ def required_parameters(params: Mapping[str, Any]) -> set[str]:
     """OpenRouter `supported_parameters` names that the request parameters need."""
     needed: set[str] = set()
     for key, value in params.items():
-        if key in ("model", "provider"):
+        if key in ("model", "provider", "cache_control"):  # cache_control isn't listed per endpoint
             continue
         if key == "response_format":
             needed.add("response_format")

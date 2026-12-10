@@ -200,6 +200,8 @@ ALIBABA = {"provider_name": "Alibaba", "tag": "alibaba", "supported_parameters":
     ({"model": MODEL, "tools": [], "tool_choice": "required", "reasoning": {"effort": "medium"}},
      {"tools", "tool_choice", "reasoning"}),
     ({"model": MODEL, "provider": PROVIDER}, set()),
+    # no endpoint lists cache_control, so needing it would fail every Anthropic preflight
+    ({"model": MODEL, "cache_control": {"type": "ephemeral", "ttl": "1h"}}, set()),
 ])
 def test_required_parameters(params, needed):
     assert required_parameters(params) == needed

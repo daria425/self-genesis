@@ -61,7 +61,7 @@ SHOWN = (("success_rate", "success"), ("mean_action_efficiency", "action_efficie
 
 # work root (the session's worktree), bucket, run_id, session, tags -> eval report
 PATIENCE = 5  # submits in a row without a new best end the session
-MIN_CREDITS = 2.0  # dollars; below this the session pauses before the next eval (one submit: $0.8–3.2)
+MIN_CREDITS = 10.0  # dollars; below this the session pauses before the next eval (one submit: $0.8–3.2 with qwen; one uncached Opus turn ~$1.50)
 MAX_LOST = 0.25  # share of an eval's tasks that may end excluded or crash the runner
 
 

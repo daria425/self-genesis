@@ -273,3 +273,23 @@ def test_a_prompt_past_max_context_ends_the_session(files):
                     max_context=700)
     sub = run("digest", client, files, config, lambda note: ("scored", False, True), 3, prompt="SYSTEM")
     assert sub.status == "context_full" and sub.notes == ("a",) and "701" in sub.error
+
+
+def test_params_leave_out_temperature_and_add_cache_control_when_configured():
+    opus = Config(model="m", provider="p", temperature=None, reasoning_effort="medium",
+                  max_turns=4, cache_ttl="1h").params()
+    assert "temperature" not in opus
+    assert opus["cache_control"] == {"type": "ephemeral", "ttl": "1h"}
+    qwen = CONFIG.params()
+    assert qwen["temperature"] == 0 and "cache_control" not in qwen
+
+
+def test_the_checked_in_config_passes_preflight_on_its_pinned_endpoint():
+    # supported_parameters of GPT-6.2-sol on `openai`, read from OpenRouter 2026-12-10
+    from frozen.llm.client import missing_parameters, required_parameters
+    openai = {"tag": "openai", "supported_parameters": [
+        "include_reasoning", "max_tokens", "reasoning", "reasoning_effort", "response_format",
+        "seed", "structured_outputs", "tool_choice", "tools", "verbosity"]}
+    config = Config.load()
+    assert config.provider == "openai"
+    assert missing_parameters(required_parameters(config.params()), [openai]) is None

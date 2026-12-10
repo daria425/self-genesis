@@ -74,7 +74,7 @@ frozen/           ← read-only, lives outside the sandbox
 
 - Use a **non-frontier** model, accessed through something like OpenRouter.
 - The Task Runner is a deliberately weak model (`liquid/lfm-3-1.7b`), so there is room to improve. The Meta Agent is a stronger but still non-frontier model (`qwen/qwen3.7-flash`). Both used lfm until 2026-12-04; lfm couldn't do the Meta Agent's job (see `journal/0011`). The Meta Agent's design is still the interesting part, not a strong model doing the work.
-- Later, swap only the Meta Agent for a frontier model to see whether it improves results.
+- Later, swap only the Meta Agent for a frontier model to see whether it improves results: `openai/gpt-6.2-sol` (ADR-0019).
 
 ## Build order
 

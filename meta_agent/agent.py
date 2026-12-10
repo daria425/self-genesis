@@ -144,19 +144,24 @@ TOOLS = [
 class Config:
     model: str
     provider: str  # OpenRouter provider slug, pinned
-    temperature: float
+    temperature: float | None  # None: not sent (Anthropic's endpoints don't take it)
     reasoning_effort: str
     max_turns: int
     max_context: int | None = None  # prompt tokens; a call past this ends the session
+    cache_ttl: str | None = None  # prompt caching (ADR-0019), e.g. "1h"; None: no cache_control
 
     @classmethod
     def load(cls, path: Path = META_DIR / "config.yaml") -> "Config":
         return cls(**yaml.safe_load(path.read_text()))
 
     def params(self) -> dict[str, Any]:
-        return {"model": self.model, "provider": self.provider,
-                "temperature": self.temperature, "tools": TOOLS,
-                "reasoning": {"effort": self.reasoning_effort}}
+        params: dict[str, Any] = {"model": self.model, "provider": self.provider, "tools": TOOLS,
+                                  "reasoning": {"effort": self.reasoning_effort}}
+        if self.temperature is not None:
+            params["temperature"] = self.temperature
+        if self.cache_ttl is not None:  # top-level: OpenRouter caches up to the last message
+            params["cache_control"] = {"type": "ephemeral", "ttl": self.cache_ttl}
+        return params
 
 
 @dataclass(frozen=True)

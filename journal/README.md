@@ -20,3 +20,4 @@
 | [0016](0016-task-runner-on-own-gpu.md) | Task Runner served on our own GPU | accepted | 2026-12-09 |
 | [0017](0017-meta-agent-runs-its-own-tests.md) | Meta Agent runs its own tests | accepted | 2026-12-09 |
 | [0018](0018-training-pool-and-changed-worlds.md) | A training task pool and two changed worlds | accepted | 2026-12-09 |
+| [0019](0019-frontier-meta-agent.md) | Frontier Meta Agent (GPT-6.2-sol) | accepted | 2026-12-10 |
