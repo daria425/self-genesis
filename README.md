@@ -28,6 +28,8 @@ timeline
         ADR-0014 : get_recipe labels recipe ids : earlier results not comparable
     section lfm on our own GPU, same setup repeated
         s18–s22 : Task Runner served on our own GPU : 0.63–1.0, every best a prompt rewrite
+    section asked to look at waste
+        s28–s31 : waste shown per task, told to read solved low-efficiency tasks : 0.89–0.95, efficiency unchanged
 ```
 
 ## Takeaways for self-improving systems so far
@@ -179,10 +181,25 @@ Same setup as s14–s17, on the fixed world and our own GPU. We planned ten sess
 - **The spread is wide:** held-back 0.63–1.0 from the same setup. A new setup has to clear that range, not one session, before we call it better.
 - **Efficiency stays at 0.64–0.77 training.** That's the number the next experiment targets.
 
+**Pointing it at efficiency (s28–s31)**
+
+The Meta Agent's results now show each task's waste (raw materials gathered beyond the optimum), and its prompt asks it to read solved tasks with low efficiency, not only failing ones. Four sessions, otherwise the same setup as s18–s22.
+
+| session | how it ended | best | best training (success / efficiency) | best held-back (success / efficiency) | what the best changed |
+| ------- | ------------ | ---- | ------------------------------------ | ------------------------------------- | --------------------- |
+| s28 | all submits | 9 | 0.93 / 0.66 | 0.95 / 0.65 | prompt: a "critical knowledge" section (planks are crafted, not gathered, ...) |
+| s29 | 5 submits without a new best | 3 | 0.93 / 0.69 | 0.95 / 0.67 | prompt: "never guess resource names" |
+| s30 | all submits | 5 | 0.90 / 0.69 | 0.89 / 0.60 | **code:** plan the whole recipe chain in one call, then execute |
+| s31 | all submits | 5 | 0.97 / 0.67 | 0.95 / 0.59 | **code:** each observation repeats the action that caused it; plus prompt rules |
+
+- **Success got steadier, efficiency didn't move.** Best held-back success landed at 0.89–0.95 in all four sessions (0.63–1.0 before). Training efficiency stayed at 0.66–0.69, inside the old range, and waste went slightly up. On the 20 training tasks every best solved, s19 from the previous arm is still the most efficient harness.
+- **Mostly, it didn't do what we asked.** Only s31 read solved tasks (5 of its 7 reads) and wrote a fix aimed at waste ("gather the minimum"); that submit lost a task and wasn't picked. s29 re-read the same failing task three times. No session used the new `run_tests` tool.
+- **Code is back in the best harnesses.** In two sessions the best includes a code change, not just a prompt: a plan-then-execute loop (s30) and observations that repeat their action (s31). In s18–s22 every best was a prompt rewrite; the last code change in a best was s14/s17's retry fix.
+- **Steadier success may not be this change.** Four sessions is a small sample, and each best has been evaluated once; re-evaluating each best three times comes next.
+
 ## Next
 
-- **Efficiency (running, s28–s31):** the Meta Agent now sees wasted raw materials per task and is asked to read solved tasks with low efficiency, not just failing ones.
-- **Changed worlds:** the same tasks with renamed items, and with changed rules, to test whether a harness's gains transfer or just fit this one world.
-- **Training lfm itself:** move the best harness's habits into lfm's weights (LoRA), trained on tasks outside the eval.
-- **Frontier Meta Agent:** swap only the improver and compare against that baseline.
+- **A spread for the efficiency arm:** re-evaluate each s28–s31 best three times, as for the earlier baselines.
+- **Frontier Meta Agent:** swap only the improver (Claude Opus 5.5) on the same setup, four sessions, and compare against s28–s31.
+- **Training lfm itself:** move the best harness's habits into lfm's weights (LoRA), trained on a pool of 331 tasks outside the eval (built). Changed worlds (renamed items, changed rules) come with it, to tell learned habits from a memorised world.
 - **Longer runs:** memory or compaction for the Meta Agent's growing context.
