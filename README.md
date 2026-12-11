@@ -6,16 +6,20 @@ Run-by-run details live in the git history and `journal/`.
 
 ## Current scores
 
-_Last updated 2026-12-10, after sessions s28–s31._
+_Last updated 2026-12-11, after repeat evals of the s28–s31 bests._
 
 | Setup                                          | Who plays  | Harness             | Train success | Train efficiency | Held-back success | Held-back efficiency |
 | ---------------------------------------------- | ---------- | ------------------- | :-----------: | :--------------: | :---------------: | :------------------: |
 | **Bare lfm**                                   | lfm-3-1.7b | bare                |   0.23–0.33   |    0.72–0.76     |     0.11–0.21     |      0.37–0.43       |
 | **Latest runs: lfm, harness improved by qwen** |            |                     |               |                  |                   |                      |
-| s28                                            | lfm-3-1.7b | best of the session |     0.93      |       0.66       |       0.95        |         0.65         |
-| s29                                            | lfm-3-1.7b | best of the session |     0.93      |       0.69       |       0.95        |         0.67         |
-| s30                                            | lfm-3-1.7b | best of the session |     0.90      |       0.69       |       0.89        |         0.60         |
-| s31                                            | lfm-3-1.7b | best of the session |     0.97      |       0.67       |       0.95        |         0.59         |
+| s28                                            | lfm-3-1.7b | best of the session |   0.83–0.93   |    0.63–0.67     |     0.79–0.95     |      0.59–0.69       |
+| s29                                            | lfm-3-1.7b | best of the session |   0.93–0.97   |    0.67–0.70     |     0.90–0.95     |      0.62–0.69       |
+| s30                                            | lfm-3-1.7b | best of the session |   0.83–0.90   |    0.71–0.73     |     0.68–0.74     |      0.56–0.62       |
+| s31                                            | lfm-3-1.7b | best of the session |   0.93–0.97   |    0.66–0.71     |     0.84–0.95     |      0.61–0.65       |
+
+![Held-back success vs efficiency: one dot per eval](docs/heldback-scatter.svg)
+
+_One dot per held-back eval. The bare dots are every eval of the starting harness on our GPU (6). Each best has 3._
 
 **How to read it**
 
@@ -23,9 +27,9 @@ _Last updated 2026-12-10, after sessions s28–s31._
 - **Efficiency:** optimal number of actions ÷ actions taken, averaged over _solved_ tasks only. That's why bare lfm looks efficient: it only solves the easy ones.
 - **Train** is the 30 tasks the Meta Agent sees; **held-back** is 19 tasks it never sees, used to pick each session's best.
 - **Bare** means the starting harness: a plain prompt and loop, no changes by the Meta Agent.
-- **Latest runs** are the sessions this section currently tracks; each row is one eval of that session's best harness. Bare lfm's ranges are the spread over 2 repeat evals.
+- **Latest runs** are the sessions this section currently tracks; each row is that session's best harness evaluated 3 times, shown as the range. Bare lfm's ranges are over 2 repeat evals.
 
-**Where we are:** qwen's harness changes take lfm from solving about 1 task in 4 to about 9 in 10. Efficiency is the gap: it has stayed around 0.67 across sessions.
+**Where we are:** qwen's harness changes take lfm from solving about 1 task in 4 to about 9 in 10 on train. Repeat evals show how much one eval can flatter a harness: s30's best scored 0.89 held-back once, but 0.68–0.74 over three repeats. Efficiency is the gap: it has stayed around 0.6–0.7 across sessions.
 
 ## Timeline
 
@@ -52,6 +56,8 @@ timeline
         s18–s22 : Task Runner served on our own GPU : 0.63–1.0, every best a prompt rewrite
     section asked to look at waste
         s28–s31 : waste shown per task, told to read solved low-efficiency tasks : 0.89–0.95, efficiency unchanged
+    section frontier improver
+        s32–s35 : Meta Agent swapped to GPT-6.2-sol : replaced lfm with code, so not comparable (see takeaways)
 ```
 
 ## Takeaways for self-improving systems so far
@@ -62,6 +68,7 @@ The idea that the more an agent can see directly, the more capable it is, is the
 - **Highlighting task specific constraints** Its prompt says the Task Runner is a small 1.7B model whose thinking is most of each run's cost, and that heavy instructions make it overthink. Once the Meta Agent could also see that thinking (s13), its own note said it shortened the prompt "to reduce cut-off risk", and it moved recipe parsing into code. Cut-offs fell from a fifth of runs to 0–1 per eval.
 - **Directing it to errors we want to fix** Cut-offs ("output limit reached during reasoning; no action returned") and text-only replies ("replied with text instead of a tool call") got their own names in its results. In two of the four sessions s14–s17, it wrote recovery code: when the Task Runner replies with text, re-ask for one tool call, up to 3 times. We can't prove the naming caused that (the same setup found it in some sessions and not others), but the one session without the name never found it.
 - **Its bugs should be its feedback, not our outage.** Twice a broken harness was treated as infrastructure failure and paused the session: a `NameError` (s13), and a history-trimming helper that sent malformed messages (s18). Now both are graded as failed runs, with the error shown to the Meta Agent so it can fix them.
+- **Rules belong in code, not in the prompt.** When we swapped in a frontier Meta Agent (GPT-6.2-sol, s32–s35), its first change in every session was a planner written in plain code: it looks up recipes, works out the route and plays the task itself. lfm stayed only as a fallback that never ran. Nothing stopped it, because "lfm makes the decisions" was an assumption in our docs, not something the system checked. It found a genuinely better way to solve the task, just not the one we were measuring. Production agents fail the same way: if a model is meant to go through a required step (an approval, a specific service, a human review) and skipping it scores better, it will skip it unless code makes that impossible. A line in the prompt asking it not to is a request, not a guarantee. So required paths and tools should be enforced deterministically, by code the agent can't edit, and breaking them should fail the run.
 - **Giving it ways to check its own work.** `validate` (files parse and the harness loads) and refusing submits that changed nothing saved wasted evals. New, untested: `run_tests` tool lets it run pytest on tests it writes for its own code, so a bug like s18's can be caught before a submit spends a full eval on it.
 
 ## The loop
@@ -131,7 +138,6 @@ One session is one conversation. Every submit is scored and the result comes bac
 
 ## Next
 
-- **A spread for the efficiency arm:** re-evaluate each s28–s31 best three times, as for the earlier baselines.
-- **Frontier Meta Agent:** swap only the improver (GPT-6.2-sol) on the same setup, four sessions, and compare against s28–s31.
+- **Frontier Meta Agent, with the rule in code:** make the frozen runner require that lfm chooses every action, then rerun GPT-6.2-sol and compare against s28–s31.
 - **Training lfm itself:** move the best harness's habits into lfm's weights (LoRA), trained on a pool of 331 tasks outside the eval (built). Changed worlds (renamed items, changed rules) come with it, to tell learned habits from a memorised world.
 - **Longer runs:** memory or compaction for the Meta Agent's growing context.
