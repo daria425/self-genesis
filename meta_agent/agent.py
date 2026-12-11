@@ -149,6 +149,7 @@ class Config:
     max_turns: int
     max_context: int | None = None  # prompt tokens; a call past this ends the session
     cache_ttl: str | None = None  # prompt caching (ADR-0019), e.g. "1h"; None: no cache_control
+    reasoning_summary: str | None = None  # e.g. "detailed": OpenAI's readable summary of encrypted thinking
 
     @classmethod
     def load(cls, path: Path = META_DIR / "config.yaml") -> "Config":
@@ -157,6 +158,8 @@ class Config:
     def params(self) -> dict[str, Any]:
         params: dict[str, Any] = {"model": self.model, "provider": self.provider, "tools": TOOLS,
                                   "reasoning": {"effort": self.reasoning_effort}}
+        if self.reasoning_summary is not None:
+            params["reasoning"]["summary"] = self.reasoning_summary
         if self.temperature is not None:
             params["temperature"] = self.temperature
         if self.cache_ttl is not None:  # top-level: OpenRouter caches up to the last message
@@ -186,6 +189,9 @@ OnSubmit = Callable[[str], tuple[str, bool, bool]]
 ReadTask = Callable[[str], str]  # task id -> its full run (frozen.runner.digest.read_task)
 OnStuck = Callable[[], str]  # reset the files to the last submit -> what the model is told
 OnTurn = Callable[[list[dict[str, Any]]], None]  # the messages after a turn, e.g. to save them
+# after each model call: (turn, its reasoning text or None, its reasoning tokens or None). Kept out
+# of the messages, so it is never sent back to the model and a resume replays the same conversation
+OnReasoning = Callable[[int, str | None, int | None], None]
 MAX_RESETS = 2
 
 NOTHING_WRITTEN = ("error: nothing submitted. You haven't changed any file since your last submit "
@@ -228,7 +234,8 @@ def run(first_message: str, client: Chat, files: FileTools, config: Config, on_s
         read_task: ReadTask | None = None, run_tests: RunTests | None = None,
         on_stuck: OnStuck | None = None,
         max_resets: int = MAX_RESETS, on_turn: OnTurn | None = None,
-        messages: list[dict[str, Any]] | None = None, edited: bool = False) -> Session:
+        messages: list[dict[str, Any]] | None = None, edited: bool = False,
+        on_reasoning: OnReasoning | None = None) -> Session:
     """Play one session until `max_submits` submits, a submit runs out of turns (`max_turns`
     model calls since the previous one) with no reset left, or the client fails.
 
@@ -258,7 +265,11 @@ def run(first_message: str, client: Chat, files: FileTools, config: Config, on_s
         completion = client(messages, **params)
         if completion.error_kind is not None:
             return Session("error", tuple(notes), turn, completion.error, resets)
-        prompt_tokens = (getattr(completion, "usage", None) or {}).get("prompt_tokens") or 0
+        used = getattr(completion, "usage", None) or {}
+        if on_reasoning:
+            on_reasoning(turn, getattr(completion, "reasoning", None),
+                         (used.get("completion_tokens_details") or {}).get("reasoning_tokens"))
+        prompt_tokens = used.get("prompt_tokens") or 0
         if config.max_context and prompt_tokens > config.max_context:
             log.info("meta agent context %d tokens > %d: ending", prompt_tokens, config.max_context)
             return Session("context_full", tuple(notes), turn,

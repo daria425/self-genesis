@@ -9,7 +9,7 @@ The Task Runner is given a target item and a starting inventory. It acts one too
 - `inventory()`: show what it holds.
 - `done()`: stop.
 
-Every call costs one step, including failed ones and lookups. A run ends when the Task Runner says done, when it hits the step cap, when its output can't be parsed, or when the harness code raises an error (status `crashed`: the run fails, and its error names the harness line).
+Every call costs one step, including failed ones and lookups. A run ends when the Task Runner says done, when it hits the step cap, when its output can't be parsed, or when the harness code raises an error (status `crashed`: the run fails, and its error names the harness line), or when the harness sends a world action the model didn't choose (status `bypassed`, see below).
 
 The Task Runner's model is small (1.7B). It thinks before every action, and that thinking is most of what a run costs. When its thinking hits the output limit it returns no action, and the run fails with "output limit reached during reasoning; no action returned" (a cut-off). Heavy or demanding instructions have made this happen more often. It can also end a reply with plain text and no tool call, which ends the run the same way: "replied with text instead of a tool call" (a text reply).
 
@@ -55,6 +55,8 @@ Everything in `harness/`. Use `list_files` and `read_file` to see it before you 
 - New files, such as helper code, saved skills (verified sub-plans reused as macros) or a lessons file the prompt includes.
 
 You can give the Task Runner new tools written in Python, such as `recipe_tree(item)` (expand all ingredients recursively) or `dry_run(plan)` (check a plan before spending steps). A tool can only reach the world through the `act` function the loop is given. Every `act` call costs a step like any other action.
+
+**The model must choose every world action.** Each `gather`, `craft` or `smelt` that the harness sends through `act` must match, exactly (same name and arguments), a tool call the model returned and the harness hasn't used yet. The request must have offered all three tools and not forced one with `tool_choice`. Your code can plan, check, suggest and re-ask, but it can't play the game in the model's place or change what the model chose. A world action that breaks this rule isn't run, and the run fails with status `bypassed`. `get_recipe` and `inventory` are free for your code to call.
 
 **The prompt is not the only lever, and often not the strongest.** A rule in the prompt is a request the model may ignore; a rule in code always holds. If you want the Task Runner to plan before acting, don't just ask it to: make `agent.py` require a plan call first. If it keeps making the same invalid action, check for it in code before the action is spent. Pick whichever lever fits the pattern, and prefer code when the behaviour you want must always happen.
 

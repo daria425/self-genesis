@@ -241,6 +241,7 @@ def meta_default(root: Path, message: str, session: str, on_submit: OnSubmit,
 
 
 CONVERSATION = "conversation.json"  # the Meta Agent's messages, saved after every turn
+REASONING = "reasoning.jsonl"  # the Meta Agent's reasoning (summary) per model call, appended
 BASELINE = "baseline.json"  # the baseline's run ids and commit, so a resumed session finds them
 
 STUCK = ("Your turn budget for this submit ran out: {turns} model calls without a submit. "
@@ -510,8 +511,13 @@ def _session(session: str, max_submits: int, repo: Repo, out_dir: Path, runs: Pa
         tmp.write_text(json.dumps(messages))
         tmp.replace(conversation_path)
 
+    def on_reasoning(turn: int, text: str | None, tokens: int | None) -> None:
+        with (out_dir / REASONING).open("a") as f:
+            f.write(json.dumps({"submit": len(submits) + 1, "turn": turn, "tokens": tokens,
+                                "reasoning": text}) + "\n")
+
     remaining = max_submits - sum(s["outcome"] != "no_change" for s in submits)
-    more: dict[str, Any] = {"on_stuck": on_stuck, "on_turn": on_turn}
+    more: dict[str, Any] = {"on_stuck": on_stuck, "on_turn": on_turn, "on_reasoning": on_reasoning}
     if resume:
         conversation = json.loads(conversation_path.read_text())
         more.update(messages=[*conversation, {"role": "user", "content": RESUMED}],

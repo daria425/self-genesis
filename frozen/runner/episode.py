@@ -17,13 +17,19 @@ timed, routed, graded or scored:
 - a harness whose last model call the server rejected as invalid (client error kind
   `request`: HTTP 400, 413, 422) is graded `crashed` too, with the server's message: it built
   that request. It isn't `infra_error`, which would leave it out of scoring.
+- the Task Runner chooses every world action (ADR-0020): the harness gets `act` through a guard
+  that lets a `gather` / `craft` / `smelt` through only if it matches, exactly, an unused tool
+  call the model returned from a request that offered all three and forced no tool. Anything
+  else isn't run, and the run ends `bypassed`. Lookups (`get_recipe`, `inventory`) are free.
 
 The eval runner (Phase 7) loops this over a task set.
 """
 
 import inspect
+import json
 import logging
 import traceback
+from collections import Counter
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -32,7 +38,7 @@ from typing import Any
 from langfuse import get_client
 
 from frozen.data.recipes import RecipeBook
-from frozen.grader.grader import Grade, grade, to_dict
+from frozen.grader.grader import WORLD_ACTIONS, Grade, grade, to_dict
 from frozen.llm.client import OpenRouterChat, chat_for
 from frozen.sim.sim import Sim
 from frozen.solver.solver import solve
@@ -64,6 +70,12 @@ TEXT_SHOWN = 200  # characters of the reply shown in the error
 # The server's message follows.
 BAD_REQUEST = "harness sent a request the model server rejected"
 
+# The error of a run whose harness sent a world action the model didn't choose (ADR-0020: s32-s35,
+# GPT-6.2-sol wrote a planner that played every task itself with 0 model calls). The action follows.
+BYPASSED = "world action not chosen by the Task Runner"
+CHOICE_RULE = ("every gather/craft/smelt must match, exactly, an unused tool call the model "
+               "returned, from a request that offered all three tools and forced none")
+
 HARNESS_CODE = Path(inspect.getfile(Harness)).resolve().parent  # the harness/ that is playing
 OUR_CODE = Path(__file__).resolve().parents[1]               # frozen/
 
@@ -83,11 +95,14 @@ def blame(frames: Iterable[tuple[str, int]], harness_dir: Path = HARNESS_CODE,
 
 
 def verdict(harness_status: str, last_error_kind: str | None, refused: bool,
-            crashed: bool = False) -> str:
+            crashed: bool = False, bypassed: bool = False) -> str:
     """The run's status from evidence, not from the harness's label.
 
     `last_error_kind` is the frozen client's `error_kind` on the run's last model call;
-    `refused` is whether the sim refused an action at the step cap. Pure.
+    `refused` is whether the sim refused an action at the step cap; `bypassed` is whether the
+    harness sent a world action the model didn't choose. Pure.
+    - a world action the model didn't choose: `bypassed`, whatever else happened, so a broken
+      rule can't hide behind an `infra_error` that would leave the run out of scoring
     - the last call failed: `infra_error` or `timeout`, whatever the harness says; the
       server rejected it as invalid (`request`): `crashed`, since the harness built it
     - the harness raised: `crashed`
@@ -96,6 +111,8 @@ def verdict(harness_status: str, last_error_kind: str | None, refused: bool,
       (`infra_error`, `timeout`, `step_cap` without evidence, or something unknown) becomes
       `stopped`: the harness ended the run for a reason the runner can't confirm
     """
+    if bypassed:
+        return "bypassed"
     if last_error_kind == "infra":
         return "infra_error"
     if last_error_kind == "timeout":
@@ -141,6 +158,57 @@ def usage(calls: list[Mapping[str, Any]]) -> dict[str, Any]:
             "cost": round(sum(c.get("cost") or 0 for c in calls), 6)}
 
 
+def offers_choice(params: Mapping[str, Any]) -> bool:
+    """Whether a request let the model choose its world action: `tools` offers `gather`, `craft`
+    and `smelt`, and `tool_choice` doesn't name one function. Pure."""
+    offered = {(t.get("function") or {}).get("name") for t in params.get("tools") or ()
+               if isinstance(t, Mapping)}
+    return WORLD_ACTIONS <= offered and not isinstance(params.get("tool_choice"), Mapping)
+
+
+def chosen(tool_calls: Iterable[Mapping[str, Any]]) -> list[tuple]:
+    """The world actions in a reply's tool calls, as the harness would send them to `act`:
+    (name, *argument values in the order written). Calls that can't be read are skipped. Pure."""
+    out = []
+    for call in tool_calls:
+        try:
+            fn = call["function"]
+            args = json.loads(fn.get("arguments") or "{}")
+        except (KeyError, TypeError, ValueError):
+            continue
+        if fn.get("name") in WORLD_ACTIONS and isinstance(args, dict):
+            out.append((fn["name"], *args.values()))
+    return out
+
+
+class Bypassed(BaseException):
+    """Raised into the harness when it sends a world action the model didn't choose. A
+    BaseException, so a harness's `except Exception` doesn't swallow it; if it's caught anyway,
+    the run is still `bypassed` and no later world action runs."""
+
+
+class _Choices:
+    """The world actions the model has chosen and the harness hasn't used yet (ADR-0020)."""
+
+    def __init__(self, sim: Sim):
+        self.sim = sim
+        self.unused: Counter[tuple] = Counter()
+        self.bypass: str | None = None  # the first offending action, as the error shows it
+
+    def offer(self, params: Mapping[str, Any], completion: Any) -> None:
+        if offers_choice(params):
+            self.unused.update(chosen(getattr(completion, "tool_calls", None) or ()))
+
+    def act(self, *action: Any) -> Any:
+        if action and action[0] in WORLD_ACTIONS:
+            if self.bypass is None and self.unused[action] > 0:
+                self.unused[action] -= 1
+            else:
+                self.bypass = self.bypass or " ".join(map(str, action))
+                raise Bypassed(f"{BYPASSED}: {self.bypass}; {CHOICE_RULE}")
+        return self.sim.do(*action)
+
+
 class _Watched:
     """Passes calls through to the frozen client with the pinned model and provider, keeps the last
     Completion, and records
@@ -152,9 +220,11 @@ class _Watched:
     had been logged when the call was made.
     """
 
-    def __init__(self, client: OpenRouterChat, sim: Sim, model: str, provider: str):
+    def __init__(self, client: OpenRouterChat, sim: Sim, model: str, provider: str,
+                 choices: _Choices | None = None):
         self.client = client
         self.sim = sim
+        self.choices = choices
         self.model = model
         self.provider = provider
         self.last: Any = None
@@ -164,6 +234,8 @@ class _Watched:
         actions_before = len(self.sim.log)
         self.last = self.client(messages,
                                 **{**params, "model": self.model, "provider": self.provider})
+        if self.choices is not None:
+            self.choices.offer(params, self.last)
         used = getattr(self.last, "usage", None) or {}
         self.calls.append({"actions_before": actions_before,
                            "reasoning": getattr(self.last, "reasoning", None),
@@ -239,10 +311,13 @@ def run_episode(
                                "model": model, "provider": provider},
     ) as span:
         sim = Sim(book, task.start)
-        watched = _Watched(client, sim, model, provider)
+        choices = _Choices(sim)
+        watched = _Watched(client, sim, model, provider, choices)
         crashed = False
         try:
-            outcome = run(task, sim.do, watched, harness)
+            outcome = run(task, choices.act, watched, harness)
+        except Bypassed as e:
+            outcome = Run("bypassed", (), str(e))
         except Exception as e:
             where = blame((f.filename, f.lineno or 0) for f in traceback.extract_tb(e.__traceback__))
             if where is None:
@@ -252,8 +327,12 @@ def run_episode(
             outcome = Run("crashed", (), f"harness crashed: {type(e).__name__}: {e} ({where})")
         last = watched.last
         last_kind = getattr(last, "error_kind", None)
-        status = verdict(outcome.status, last_kind, any(r.step == 0 for r in sim.log), crashed)
-        if status in ("infra_error", "timeout"):
+        status = verdict(outcome.status, last_kind, any(r.step == 0 for r in sim.log), crashed,
+                         choices.bypass is not None)
+        if status == "bypassed":
+            log.warning("episode %s: bypassed: %s", task.target, choices.bypass)
+            error = f"{BYPASSED}: {choices.bypass}; {CHOICE_RULE}"
+        elif status in ("infra_error", "timeout"):
             error = last.error
         elif last_kind == "request" and not crashed:
             error = f"{BAD_REQUEST}: {last.error}"

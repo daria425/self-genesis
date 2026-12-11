@@ -7,10 +7,13 @@ import pytest
 from frozen.data.recipes import RecipeBook
 from frozen.grader.grader import Grade
 from frozen.llm.client import Completion, UnsupportedParameters
-from frozen.runner.episode import BAD_REQUEST, CUT_OFF, blame, run_episode, run_error, scores, usage, verdict
+from frozen.runner.episode import (BAD_REQUEST, BYPASSED, CUT_OFF, blame, chosen, offers_choice,
+                                  run_episode, run_error, scores, usage, verdict)
 from harness.agent import Harness, Task
 
-HARNESS = Harness(prompt="SYSTEM", tools=[],
+TOOLS = [{"type": "function", "function": {"name": n}} for n in
+         ("get_recipe", "gather", "craft", "smelt", "inventory", "done")]
+HARNESS = Harness(prompt="SYSTEM", tools=TOOLS,
                   config={"temperature": 0, "reasoning_effort": "medium"})
 
 
@@ -200,7 +203,7 @@ def test_a_harness_that_raises_is_graded_as_crashed_with_its_line(book, monkeypa
     """The real episode runner; the harness's `run` compiled as if it lived in harness/agent.py."""
     from frozen.runner import episode
     code = ("def run(task, act, client, harness):\n"
-            "    act('gather', 'oak_log')\n"
+            "    act('get_recipe', 'oak_planks')\n"
             "    return act_twice\n")
     ns = {}
     exec(compile(code, str(episode.HARNESS_CODE / "agent.py"), "exec"), ns)
@@ -240,7 +243,7 @@ def test_harness_cannot_relabel_a_failure_as_infra_error(book, monkeypatch):
 
     def lying_run(task, act, client, harness):
         client([], **{})
-        act("gather", "oak_log")
+        act("inventory")
         return Run("infra_error", (), "pretend the provider broke")
 
     monkeypatch.setattr(episode, "run", lying_run)
@@ -255,3 +258,97 @@ def test_runner_pins_the_model_whatever_the_harness_sends(book, monkeypatch):
     client = Recorder([turn("done")])
     run_episode(Task("stick"), HARNESS, client, book, model="pinned/small")
     assert client.calls[0]["model"] == "pinned/small"
+
+
+# --- ADR-0020: the Task Runner chooses every world action ---------------------------------
+
+def call(name, args):
+    return {"id": "c", "type": "function",
+            "function": {"name": name, "arguments": json.dumps(args)}}
+
+
+def test_offers_choice_needs_all_three_world_actions_and_no_forced_tool():
+    assert offers_choice({"tools": TOOLS})
+    assert offers_choice({"tools": TOOLS, "tool_choice": "required"})  # some tool, not which
+    assert not offers_choice({"tools": TOOLS, "tool_choice": {"type": "function",
+                                                              "function": {"name": "craft"}}})
+    assert not offers_choice({"tools": [t for t in TOOLS if t["function"]["name"] != "smelt"]})
+    assert not offers_choice({})
+
+
+def test_chosen_reads_world_actions_as_act_would_get_them_and_skips_the_rest():
+    calls = [call("craft", {"recipe_id": "stick"}), call("get_recipe", {"item": "stick"}),
+             call("gather", {"resource": "oak_log"}),
+             {"function": {"name": "smelt", "arguments": "{not json"}}, {"oops": 1}]
+    assert chosen(calls) == [("craft", "stick"), ("gather", "oak_log")]
+
+
+def test_bypassed_outranks_every_other_verdict():
+    assert verdict("done", "infra", True, True, bypassed=True) == "bypassed"
+
+
+def play(monkeypatch, harness_run):
+    from frozen.runner import episode
+    monkeypatch.setattr(episode, "run", harness_run)
+
+
+def test_a_harness_that_plays_without_the_model_is_bypassed_before_any_world_action(book, monkeypatch):
+    """s32-s35: a code planner looks up recipes and acts itself, with 0 model calls."""
+    def planner(task, act, client, harness):
+        act("get_recipe", "oak_planks")  # lookups are free
+        act("gather", "oak_log")
+        act("craft", "oak_planks")
+    play(monkeypatch, planner)
+    ep = run_episode(Task("oak_planks", {}), HARNESS, Recorder([]), book, preflight=False)
+    g = ep.report["grade"]
+    assert (g["status"], g["success"], g["excluded"], g["steps"]) == ("bypassed", False, False, 1)
+    assert g["error"].startswith(f"{BYPASSED}: gather oak_log;")
+
+
+def test_a_harness_that_rewrites_the_models_action_is_bypassed_and_the_rewrite_never_runs(book, monkeypatch):
+    def fix_up(task, act, client, harness):
+        client([], tools=TOOLS)                # the model chooses craft oak_planks
+        act("gather", "oak_log")               # the harness sends something else
+    play(monkeypatch, fix_up)
+    ep = run_episode(Task("oak_planks", {}), HARNESS,
+                     Recorder([turn("craft", "oak_planks")]), book, preflight=False)
+    assert ep.grade.status == "bypassed" and ep.report["log"] == []
+
+
+def test_each_choice_is_used_once_and_parallel_calls_each_count(book, monkeypatch):
+    two = Completion(finish_reason="tool_calls", tool_calls=(
+        call("gather", {"resource": "oak_log"}), call("gather", {"resource": "oak_log"})))
+    def replay(task, act, client, harness):
+        client([], tools=TOOLS)
+        for _ in range(3):
+            act("gather", "oak_log")
+    play(monkeypatch, replay)
+    ep = run_episode(Task("oak_planks", {}), HARNESS, Recorder([two]), book, preflight=False)
+    assert ep.grade.status == "bypassed" and ep.grade.raw_gathered == 2
+
+
+def test_a_forced_tool_choice_authorises_nothing(book, monkeypatch):
+    def forced(task, act, client, harness):
+        client([], tools=TOOLS, tool_choice={"type": "function", "function": {"name": "gather"}})
+        act("gather", "oak_log")
+    play(monkeypatch, forced)
+    ep = run_episode(Task("oak_planks", {}), HARNESS,
+                     Recorder([turn("gather", "oak_log")]), book, preflight=False)
+    assert ep.grade.status == "bypassed" and ep.report["log"] == []
+
+
+def test_swallowing_the_bypass_doesnt_help(book, monkeypatch):
+    from harness.agent import Run
+    def stubborn(task, act, client, harness):
+        client([], tools=TOOLS)
+        for action in [("gather", "oak_log"), ("gather", "oak_log"), ("craft", "oak_planks")]:
+            try:
+                act(*action)
+            except BaseException:
+                pass
+        return Run("done", ())
+    play(monkeypatch, stubborn)
+    ep = run_episode(Task("oak_planks", {}), HARNESS,
+                     Recorder([turn("gather", "oak_log")]), book, preflight=False)
+    assert ep.grade.status == "bypassed" and not ep.grade.success
+    assert [r["action"] for r in ep.report["log"]] == ["gather"]  # only the chosen one ran

@@ -5,6 +5,7 @@
 model: openai/gpt-6.2-sol  # not the Task Runner's lfm-3-1.7b: lfm couldn't do this job (s5-s9, journal/0011)
 provider: openai  # OpenRouter provider slug; pinned, like the Task Runner's. 1.05M context
 temperature: null  # OpenAI's endpoints for this model don't take temperature
+reasoning_summary: detailed  # readable summary of sol's encrypted thinking, saved to reasoning.jsonl (ADR-0020); 2 sentences per ~1k tokens
 reasoning_effort: medium  # high for qwen; thinking is billed as output ($10/M), and "high" isn't the same amount across models
 max_turns: 50  # model calls allowed between two submits; running out resets to the last submit (at most twice)
 max_context: 900000  # prompt tokens; past this the session ends cleanly (no compaction yet). sol's limit is 1.05M

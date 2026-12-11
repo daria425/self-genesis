@@ -327,7 +327,9 @@ class Crashing(Meta):
         for i, files in enumerate(self.steps):
             for path, text in files.items():
                 (root / "harness" / path).write_text(text)
+            more["on_reasoning"](i + 1, f"thought {i + 1}", 7)
             on_submit(f"note {i + 1}")
+            more["on_reasoning"](i + 2, None, None)
             more["on_turn"]([{"role": "user", "content": message}, {"role": "tool", "content": f"result {i + 1}"}])
         (root / "harness/prompt.md").write_text("half done")
         raise RuntimeError("HTTP 402: out of credits")
@@ -338,6 +340,10 @@ def test_a_crashed_session_resumes_where_it_stopped(repo, book):
     with pytest.raises(RuntimeError, match="402"):
         session(repo, evals, Crashing({"prompt.md": "v1"}), book)
     assert not worktree_dir(repo, "s1").exists()  # cleaned up even though it crashed
+    reasoning = [json.loads(line) for line in
+                 (repo / "runs/meta/s1/reasoning.jsonl").read_text().splitlines()]
+    assert reasoning == [{"submit": 1, "turn": 1, "tokens": 7, "reasoning": "thought 1"},
+                         {"submit": 2, "turn": 2, "tokens": None, "reasoning": None}]
 
     meta = Meta({"prompt.md": "v2"})
     out = session(repo, evals, meta, book, n=3, resume=True)

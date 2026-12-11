@@ -284,6 +284,24 @@ def test_params_leave_out_temperature_and_add_cache_control_when_configured():
     assert qwen["temperature"] == 0 and "cache_control" not in qwen
 
 
+def test_reasoning_summary_is_requested_only_when_configured():
+    sol = Config(model="m", provider="p", temperature=None, reasoning_effort="medium",
+                 max_turns=4, reasoning_summary="detailed").params()
+    assert sol["reasoning"] == {"effort": "medium", "summary": "detailed"}
+    assert CONFIG.params()["reasoning"] == {"effort": "high"}
+
+
+def test_reasoning_goes_to_on_reasoning_and_is_never_sent_back(files):
+    thought = SimpleNamespace(error_kind=None, error=None, content=None, finish_reason="tool_calls",
+                              tool_calls=(EDIT,), reasoning="Considering dependency orders.",
+                              usage={"completion_tokens_details": {"reasoning_tokens": 944}})
+    client = Script(thought, [call("submit", note="a")])
+    got = []
+    play(client, files, on_reasoning=lambda *a: got.append(a))
+    assert got == [(1, "Considering dependency orders.", 944), (2, None, None)]
+    assert "Considering" not in json.dumps(client.seen[-1])
+
+
 def test_the_checked_in_config_passes_preflight_on_its_pinned_endpoint():
     # supported_parameters of GPT-6.2-sol on `openai`, read from OpenRouter 2026-12-10
     from frozen.llm.client import missing_parameters, required_parameters
