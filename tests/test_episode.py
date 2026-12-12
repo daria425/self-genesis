@@ -7,8 +7,8 @@ import pytest
 from frozen.data.recipes import RecipeBook
 from frozen.grader.grader import Grade
 from frozen.llm.client import Completion, UnsupportedParameters
-from frozen.runner.episode import (BAD_REQUEST, BYPASSED, CUT_OFF, blame, chosen, offers_choice,
-                                  run_episode, run_error, scores, usage, verdict)
+from frozen.runner.episode import (BAD_REQUEST, BYPASSED, CUT_OFF, blame, chosen, compact, expand,
+                                  offers_choice, run_episode, run_error, scores, usage, verdict)
 from harness.agent import Harness, Task
 
 TOOLS = [{"type": "function", "function": {"name": n}} for n in
@@ -25,6 +25,7 @@ class Recorder:
         self.unsupported = unsupported
         self.checked: list[dict] = []
         self.calls: list[dict] = []
+        self.sent: list[dict] = []  # what each call was sent, copied at call time
 
     def check_supported(self, params):
         self.checked.append(params)
@@ -33,6 +34,8 @@ class Recorder:
 
     def __call__(self, messages, **params):
         self.calls.append(params)
+        self.sent.append(json.loads(json.dumps({"messages": messages, "tools": params.get("tools"),
+                                                "tool_choice": params.get("tool_choice")})))
         reply = self.replies.pop(0)
         if isinstance(reply, Completion):
             return reply
@@ -285,6 +288,37 @@ def test_chosen_reads_world_actions_as_act_would_get_them_and_skips_the_rest():
 
 def test_bypassed_outranks_every_other_verdict():
     assert verdict("done", "infra", True, True, bypassed=True) == "bypassed"
+
+
+def test_report_rebuilds_exactly_what_the_task_runner_was_sent_on_every_call(book):
+    """Real bare harness, whose message list grows in place between calls."""
+    replies = [turn("get_recipe", "stick"), turn("gather", "oak_log"), turn("craft", "oak_planks"),
+               turn("craft", "stick"), turn("done")]
+    client = Recorder(replies)
+    ep = run_episode(Task("stick"), HARNESS, client, book)
+    requests = [c["request"] for c in ep.report["model_calls"]]
+    assert expand(requests) == client.sent
+    assert [r["same_as_previous"] for r in requests] == [0, 2, 4, 6, 8]  # history stored once
+    assert ["tools" in r for r in requests] == [True, False, False, False, False]
+
+
+def test_compact_keeps_the_shared_prefix_and_expand_undoes_it_when_history_is_edited():
+    a, b, c, d = ({"role": "user", "content": x} for x in "abcd")
+    calls = [[a, b], [a, b, c], [a, d], [], [d]]  # grows, then rewritten, emptied, restarted
+    requests, previous = [], []
+    for m in calls:
+        requests.append({**compact(previous, m), "tool_choice": None})
+        previous = m
+    assert [r["same_as_previous"] for r in requests] == [0, 2, 1, 0, 0]
+    assert [e["messages"] for e in expand(requests)] == calls
+
+
+def test_expand_carries_tools_forward_until_they_change():
+    requests = [{"same_as_previous": 0, "messages": [], "tools": ["t1"]},
+                {"same_as_previous": 0, "messages": []},
+                {"same_as_previous": 0, "messages": [], "tools": None, "tool_choice": "required"}]
+    assert [(e["tools"], e["tool_choice"]) for e in expand(requests)] == [
+        (["t1"], None), (["t1"], None), (None, "required")]
 
 
 def play(monkeypatch, harness_run):

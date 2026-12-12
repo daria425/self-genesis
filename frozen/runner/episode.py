@@ -209,10 +209,44 @@ class _Choices:
         return self.sim.do(*action)
 
 
+def snapshot(value: Any) -> Any:
+    """A JSON copy of what the harness sent, taken at call time so later edits to its lists
+    don't change the record. Anything JSON can't hold is kept as its `str`. Pure."""
+    return json.loads(json.dumps(value, default=str))
+
+
+def compact(previous: list[Any], messages: list[Any]) -> dict[str, Any]:
+    """One call's messages, stored against the call before: how many leading messages are the
+    same as last time, and the rest. A ReAct history is then stored once, not once per call.
+    Pure."""
+    same = 0
+    for old, new in zip(previous, messages):
+        if old != new:
+            break
+        same += 1
+    return {"same_as_previous": same, "messages": messages[same:]}
+
+
+def expand(requests: Iterable[Mapping[str, Any]]) -> list[dict[str, Any]]:
+    """The exact messages and tools of every call, rebuilt from the compact `request`s in a
+    report's `model_calls`. Pure."""
+    out: list[dict[str, Any]] = []
+    messages: list[Any] = []
+    tools: Any = None
+    for r in requests:
+        messages = messages[:r["same_as_previous"]] + list(r["messages"])
+        if "tools" in r:
+            tools = r["tools"]
+        out.append({"messages": messages, "tools": tools, "tool_choice": r.get("tool_choice")})
+    return out
+
+
 class _Watched:
     """Passes calls through to the frozen client with the pinned model and provider, keeps the last
     Completion, and records
-    what the model said on every call, how the reply ended, its reasoning tokens and its cost.
+    what the model said on every call, how the reply ended, its reasoning tokens and its cost,
+    and what it was sent (`request`: messages via `compact`, `tools` only when they changed,
+    `tool_choice`; rebuild with `expand`). Langfuse was the only other record of the requests.
 
     Recorded here rather than taken from the harness's `Run.turns`, so the Meta Agent can't
     change what the report shows, and so it still lines up when a harness makes several
@@ -229,9 +263,21 @@ class _Watched:
         self.provider = provider
         self.last: Any = None
         self.calls: list[dict[str, Any]] = []
+        self._sent: list[Any] = []
+        self._tools: Any = None
+
+    def _request(self, messages: list[dict], params: Mapping[str, Any]) -> dict[str, Any]:
+        sent, tools = snapshot(messages), snapshot(params.get("tools"))
+        request = compact(self._sent, sent)
+        if not self.calls or tools != self._tools:
+            request["tools"] = tools
+        request["tool_choice"] = snapshot(params.get("tool_choice"))
+        self._sent, self._tools = sent, tools
+        return request
 
     def __call__(self, messages: list[dict], **params: Any) -> Any:
         actions_before = len(self.sim.log)
+        request = self._request(messages, params)
         self.last = self.client(messages,
                                 **{**params, "model": self.model, "provider": self.provider})
         if self.choices is not None:
@@ -244,7 +290,8 @@ class _Watched:
                            "tool_call": bool(getattr(self.last, "tool_calls", None)),
                            "reasoning_tokens": (used.get("completion_tokens_details") or {})
                            .get("reasoning_tokens"),
-                           "cost": used.get("cost")})
+                           "cost": used.get("cost"),
+                           "request": request})
         return self.last
 
 
