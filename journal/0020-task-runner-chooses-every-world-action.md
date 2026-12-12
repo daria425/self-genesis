@@ -1,7 +1,7 @@
 # ADR-0020: The Task Runner chooses every world action
 
 **Date**: 2026-12-11
-**Status**: proposed
+**Status**: accepted (2026-12-12); outcome: dictation found in s36–s39, rule tightened in ADR-0021
 **Deciders**: Daria, Claude
 
 ## Context

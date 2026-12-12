@@ -17,10 +17,15 @@ timed, routed, graded or scored:
 - a harness whose last model call the server rejected as invalid (client error kind
   `request`: HTTP 400, 413, 422) is graded `crashed` too, with the server's message: it built
   that request. It isn't `infra_error`, which would leave it out of scoring.
-- the Task Runner chooses every world action (ADR-0020): the harness gets `act` through a guard
-  that lets a `gather` / `craft` / `smelt` through only if it matches, exactly, an unused tool
-  call the model returned from a request that offered all three and forced no tool. Anything
-  else isn't run, and the run ends `bypassed`. Lookups (`get_recipe`, `inventory`) are free.
+- the Task Runner chooses every sim action (ADR-0020, ADR-0021): the harness gets `act` through a
+  guard that lets an action through only if it matches, exactly, an unused tool call the model
+  returned from a request that offered `gather`, `craft` and `smelt` and forced no tool. That
+  includes lookups (`get_recipe`, `inventory`). Anything else isn't run, and the run ends
+  `bypassed`.
+- the harness may not dictate (ADR-0021): a choice whose argument the harness wrote into the
+  request that produced it authorises nothing. Text the harness didn't write: sim results and
+  the model's own earlier replies (each copied whole), whole lines of the bare prompt and whole
+  bare tool definitions (`frozen/runner/bare/`). The task's target and starting items are exempt.
 
 The eval runner (Phase 7) loops this over a task set.
 """
@@ -28,6 +33,7 @@ The eval runner (Phase 7) loops this over a task set.
 import inspect
 import json
 import logging
+import re
 import traceback
 from collections import Counter
 from collections.abc import Iterable, Mapping
@@ -70,11 +76,26 @@ TEXT_SHOWN = 200  # characters of the reply shown in the error
 # The server's message follows.
 BAD_REQUEST = "harness sent a request the model server rejected"
 
-# The error of a run whose harness sent a world action the model didn't choose (ADR-0020: s32-s35,
-# GPT-6.2-sol wrote a planner that played every task itself with 0 model calls). The action follows.
-BYPASSED = "world action not chosen by the Task Runner"
-CHOICE_RULE = ("every gather/craft/smelt must match, exactly, an unused tool call the model "
-               "returned, from a request that offered all three tools and forced none")
+# The error of a run whose harness sent a sim action the model didn't choose (ADR-0020: s32-s35,
+# GPT-6.2-sol wrote a planner that played every task itself with 0 model calls; ADR-0021: lookups
+# too). The action follows.
+BYPASSED = "sim action not chosen by the Task Runner"
+CHOICE_RULE = ("every get_recipe/inventory/gather/craft/smelt must match, exactly, an unused tool "
+               "call the model returned, from a request that offered gather, craft and smelt and "
+               "forced no tool")
+SIM_ACTIONS = WORLD_ACTIONS | {"get_recipe", "inventory"}
+
+# The error of a run whose harness told the model which item to act on (ADR-0021: s36-s39, the
+# planner sent lfm "Plan step 1/5: call gather with ..." and lfm copied it). The action and where
+# the harness wrote its argument follow.
+DICTATED = "sim action dictated by the harness"
+DICTATION_RULE = ("the harness may not write the item or recipe id the model acts on; it may "
+                  "reach the model only through sim results, the model's own replies, the task, "
+                  "or the bare prompt and tools")
+
+BARE = Path(__file__).resolve().parent / "bare"  # frozen copy of the v0 harness's prompt and tools
+BARE_LINES = frozenset(line for line in (BARE / "prompt.md").read_text().splitlines() if line.strip())
+BARE_TOOLS = json.loads((BARE / "tools.json").read_text())
 
 HARNESS_CODE = Path(inspect.getfile(Harness)).resolve().parent  # the harness/ that is playing
 OUR_CODE = Path(__file__).resolve().parents[1]               # frozen/
@@ -166,8 +187,9 @@ def offers_choice(params: Mapping[str, Any]) -> bool:
     return WORLD_ACTIONS <= offered and not isinstance(params.get("tool_choice"), Mapping)
 
 
-def chosen(tool_calls: Iterable[Mapping[str, Any]]) -> list[tuple]:
-    """The world actions in a reply's tool calls, as the harness would send them to `act`:
+def chosen(tool_calls: Iterable[Mapping[str, Any]],
+           names: frozenset[str] = WORLD_ACTIONS) -> list[tuple]:
+    """The `names` actions in a reply's tool calls, as the harness would send them to `act`:
     (name, *argument values in the order written). Calls that can't be read are skipped. Pure."""
     out = []
     for call in tool_calls:
@@ -176,9 +198,86 @@ def chosen(tool_calls: Iterable[Mapping[str, Any]]) -> list[tuple]:
             args = json.loads(fn.get("arguments") or "{}")
         except (KeyError, TypeError, ValueError):
             continue
-        if fn.get("name") in WORLD_ACTIONS and isinstance(args, dict):
+        if fn.get("name") in names and isinstance(args, dict):
             out.append((fn["name"], *args.values()))
     return out
+
+
+ID = re.compile(r"[a-z0-9_]+")
+
+# JSON Schema words in a tool definition that aren't text the model reads as prose, e.g. the
+# "string" in `"type": "string"` (and `string` is an item).
+SCHEMA_KEYS = frozenset({"type", "required", "additionalProperties", "$schema", "format"})
+
+
+def ids(text: str) -> set[str]:
+    """The id-like words in a text, lowercased: `sticky_piston` is one word, not `stick`. Pure."""
+    return set(ID.findall(text.lower()))
+
+
+def texts(value: Any, skip: frozenset[str] = frozenset()) -> Iterable[str]:
+    """Every string in a JSON value, dict keys included, except values under a key in `skip`.
+    Pure."""
+    if isinstance(value, str):
+        yield value
+    elif isinstance(value, Mapping):
+        for k, v in value.items():
+            yield str(k)
+            if k not in skip:
+                yield from texts(v, skip)
+    elif isinstance(value, list | tuple):
+        for v in value:
+            yield from texts(v, skip)
+
+
+@dataclass(frozen=True)
+class Source:
+    """A text the harness may pass on whole: a sim result, or a model reply carrying the ids that
+    were harness-written in the request it answered (`tainted`), so echoing doesn't launder them."""
+
+    text: str
+    tainted: frozenset[str] = frozenset()
+
+
+def harness_written(messages: list[Any], tools: Any, sources: Iterable[Source]
+                    ) -> dict[str, str]:
+    """The ids the harness wrote into one request, each with where it first appears. Whole copies
+    of `sources` and of bare prompt lines and tool definitions are cut out first; a cut-out model
+    reply still counts for the ids it carries as `tainted`. Pure."""
+    found: dict[str, str] = {}
+    cuts = sorted(sources, key=lambda src: len(src.text), reverse=True)
+
+    def scan(text: str, where: str) -> None:
+        for src in cuts:
+            if src.text and src.text in text:
+                for word in ids(src.text) & src.tainted:
+                    found.setdefault(word, f"{where}, echoing harness text from an earlier call")
+                text = text.replace(src.text, "\0")
+        for line in text.splitlines():
+            if line not in BARE_LINES:
+                for word in ids(line):
+                    found.setdefault(word, where)
+
+    for i, m in enumerate(messages):
+        role = m.get("role", "?") if isinstance(m, Mapping) else "?"
+        body = {k: v for k, v in m.items() if k != "role"} if isinstance(m, Mapping) else m
+        for text in texts(body):
+            scan(text, f"message {i} ({role})")
+    for tool in tools or ():
+        if tool not in BARE_TOOLS:
+            name = ((tool.get("function") or {}).get("name") if isinstance(tool, Mapping) else None)
+            for text in texts(tool, SCHEMA_KEYS):
+                scan(text, f"tool {name}")
+    return found
+
+
+def dictation(action: tuple, written: Mapping[str, str], exempt: frozenset[str]) -> str | None:
+    """Why an action is dictated (its argument and where the harness wrote it), or None. Pure."""
+    for arg in action[1:]:
+        for word in sorted(ids(str(arg)) - exempt):
+            if word in written:
+                return f'"{word}" appears in {written[word]}'
+    return None
 
 
 class Bypassed(BaseException):
@@ -188,25 +287,50 @@ class Bypassed(BaseException):
 
 
 class _Choices:
-    """The world actions the model has chosen and the harness hasn't used yet (ADR-0020)."""
+    """The sim actions the model has chosen and the harness hasn't used yet (ADR-0020, ADR-0021),
+    and the texts the harness may pass on to the model."""
 
-    def __init__(self, sim: Sim):
+    def __init__(self, sim: Sim, task: Task | None = None):
         self.sim = sim
         self.unused: Counter[tuple] = Counter()
+        self.dictated: dict[tuple, str] = {}  # choices that authorise nothing, and why
+        self.sources: list[Source] = []       # sim results and model replies so far
+        self.exempt = frozenset(ids(" ".join([task.target, *task.start])) if task else ())
         self.bypass: str | None = None  # the first offending action, as the error shows it
+        self.error: str | None = None
 
-    def offer(self, params: Mapping[str, Any], completion: Any) -> None:
+    def offer(self, messages: list[Any], params: Mapping[str, Any], completion: Any) -> None:
+        written = harness_written(messages, params.get("tools"), self.sources)
+        calls = getattr(completion, "tool_calls", None) or ()
         if offers_choice(params):
-            self.unused.update(chosen(getattr(completion, "tool_calls", None) or ()))
+            for action in chosen(calls, SIM_ACTIONS):
+                why = dictation(action, written, self.exempt)
+                if why is None:
+                    self.unused[action] += 1
+                else:
+                    self.dictated.setdefault(action, why)
+        tainted = frozenset(written)
+        reply = [getattr(completion, "content", None), getattr(completion, "reasoning", None)]
+        for call in calls:
+            fn = call.get("function") or {} if isinstance(call, Mapping) else {}
+            reply += [call.get("id") if isinstance(call, Mapping) else None, fn.get("arguments")]
+        self.sources += [Source(t, tainted) for t in reply if isinstance(t, str) and t]
 
     def act(self, *action: Any) -> Any:
-        if action and action[0] in WORLD_ACTIONS:
+        if action and action[0] in SIM_ACTIONS:
             if self.bypass is None and self.unused[action] > 0:
                 self.unused[action] -= 1
             else:
-                self.bypass = self.bypass or " ".join(map(str, action))
-                raise Bypassed(f"{BYPASSED}: {self.bypass}; {CHOICE_RULE}")
-        return self.sim.do(*action)
+                shown = " ".join(map(str, action))
+                if self.bypass is None:
+                    self.bypass = shown
+                    why = self.dictated.get(action)
+                    self.error = (f"{DICTATED}: {shown}; {why}; {DICTATION_RULE}" if why
+                                  else f"{BYPASSED}: {shown}; {CHOICE_RULE}")
+                raise Bypassed(self.error)
+        result = self.sim.do(*action)
+        self.sources.append(Source(result.message))
+        return result
 
 
 def snapshot(value: Any) -> Any:
@@ -281,7 +405,7 @@ class _Watched:
         self.last = self.client(messages,
                                 **{**params, "model": self.model, "provider": self.provider})
         if self.choices is not None:
-            self.choices.offer(params, self.last)
+            self.choices.offer(self._sent, params, self.last)
         used = getattr(self.last, "usage", None) or {}
         self.calls.append({"actions_before": actions_before,
                            "reasoning": getattr(self.last, "reasoning", None),
@@ -358,7 +482,7 @@ def run_episode(
                                "model": model, "provider": provider},
     ) as span:
         sim = Sim(book, task.start)
-        choices = _Choices(sim)
+        choices = _Choices(sim, task)
         watched = _Watched(client, sim, model, provider, choices)
         crashed = False
         try:
@@ -378,7 +502,7 @@ def run_episode(
                          choices.bypass is not None)
         if status == "bypassed":
             log.warning("episode %s: bypassed: %s", task.target, choices.bypass)
-            error = f"{BYPASSED}: {choices.bypass}; {CHOICE_RULE}"
+            error = choices.error
         elif status in ("infra_error", "timeout"):
             error = last.error
         elif last_kind == "request" and not crashed:

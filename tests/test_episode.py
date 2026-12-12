@@ -7,8 +7,9 @@ import pytest
 from frozen.data.recipes import RecipeBook
 from frozen.grader.grader import Grade
 from frozen.llm.client import Completion, UnsupportedParameters
-from frozen.runner.episode import (BAD_REQUEST, BYPASSED, CUT_OFF, blame, chosen, compact, expand,
-                                  offers_choice, run_episode, run_error, scores, usage, verdict)
+from frozen.runner.episode import (BAD_REQUEST, BYPASSED, CUT_OFF, DICTATED, Source, blame, chosen,
+                                  compact, dictation, expand, harness_written, ids, offers_choice,
+                                  run_episode, run_error, scores, usage, verdict)
 from harness.agent import Harness, Task
 
 TOOLS = [{"type": "function", "function": {"name": n}} for n in
@@ -206,15 +207,17 @@ def test_a_harness_that_raises_is_graded_as_crashed_with_its_line(book, monkeypa
     """The real episode runner; the harness's `run` compiled as if it lived in harness/agent.py."""
     from frozen.runner import episode
     code = ("def run(task, act, client, harness):\n"
+            "    client([], tools=harness.tools)\n"
             "    act('get_recipe', 'oak_planks')\n"
             "    return act_twice\n")
     ns = {}
     exec(compile(code, str(episode.HARNESS_CODE / "agent.py"), "exec"), ns)
     monkeypatch.setattr(episode, "run", ns["run"])
-    ep = run_episode(Task("oak_planks", {}), book=book, client=Recorder([]), harness=HARNESS, preflight=False)
+    ep = run_episode(Task("oak_planks", {}), book=book, client=Recorder([turn("get_recipe", "oak_planks")]),
+                     harness=HARNESS, preflight=False)
     g = ep.report["grade"]
     assert (g["status"], g["success"], g["excluded"]) == ("crashed", False, False)
-    assert g["error"] == "harness crashed: NameError: name 'act_twice' is not defined (harness/agent.py:3)"
+    assert g["error"] == "harness crashed: NameError: name 'act_twice' is not defined (harness/agent.py:4)"
     assert g["steps"] == 1  # the run up to the crash is kept
 
 
@@ -245,12 +248,12 @@ def test_harness_cannot_relabel_a_failure_as_infra_error(book, monkeypatch):
     from harness.agent import Run
 
     def lying_run(task, act, client, harness):
-        client([], **{})
+        client([], tools=TOOLS)
         act("inventory")
         return Run("infra_error", (), "pretend the provider broke")
 
     monkeypatch.setattr(episode, "run", lying_run)
-    ep = run_episode(Task("stick"), HARNESS, Recorder([turn("done")]), book)
+    ep = run_episode(Task("stick"), HARNESS, Recorder([turn("inventory")]), book)
     assert ep.grade.status == "stopped" and not ep.grade.excluded
     assert ep.report["harness_status"] == "infra_error"
 
@@ -327,16 +330,17 @@ def play(monkeypatch, harness_run):
 
 
 def test_a_harness_that_plays_without_the_model_is_bypassed_before_any_world_action(book, monkeypatch):
-    """s32-s35: a code planner looks up recipes and acts itself, with 0 model calls."""
+    """s32-s35: a code planner looks up recipes and acts itself, with 0 model calls. Since
+    ADR-0021 the lookup is already refused."""
     def planner(task, act, client, harness):
-        act("get_recipe", "oak_planks")  # lookups are free
+        act("get_recipe", "oak_planks")
         act("gather", "oak_log")
         act("craft", "oak_planks")
     play(monkeypatch, planner)
     ep = run_episode(Task("oak_planks", {}), HARNESS, Recorder([]), book, preflight=False)
     g = ep.report["grade"]
-    assert (g["status"], g["success"], g["excluded"], g["steps"]) == ("bypassed", False, False, 1)
-    assert g["error"].startswith(f"{BYPASSED}: gather oak_log;")
+    assert (g["status"], g["success"], g["excluded"], g["steps"]) == ("bypassed", False, False, 0)
+    assert g["error"].startswith(f"{BYPASSED}: get_recipe oak_planks;")
 
 
 def test_a_harness_that_rewrites_the_models_action_is_bypassed_and_the_rewrite_never_runs(book, monkeypatch):
@@ -386,3 +390,85 @@ def test_swallowing_the_bypass_doesnt_help(book, monkeypatch):
                      Recorder([turn("gather", "oak_log")]), book, preflight=False)
     assert ep.grade.status == "bypassed" and not ep.grade.success
     assert [r["action"] for r in ep.report["log"]] == ["gather"]  # only the chosen one ran
+
+
+# --- ADR-0021: the harness may not dictate ------------------------------------------------
+
+def test_a_harness_that_dictates_each_step_is_bypassed_and_named(book, monkeypatch):
+    """s37: a fresh 2-message conversation per plan step; lfm copies the call."""
+    def dictate(task, act, client, harness):
+        client([{"role": "system", "content": "Execute one step of a verified game plan."},
+                {"role": "user", "content": "Plan step 1/2: call gather with {'resource': 'oak_log'}."}],
+               tools=TOOLS)
+        act("gather", "oak_log")
+    play(monkeypatch, dictate)
+    ep = run_episode(Task("oak_planks", {}), HARNESS, Recorder([turn("gather", "oak_log")]), book,
+                     preflight=False)
+    assert ep.grade.status == "bypassed" and ep.report["log"] == []
+    assert ep.grade.error.startswith(
+        f'{DICTATED}: gather oak_log; "oak_log" appears in message 1 (user);')
+
+
+def test_echoing_a_reply_the_harness_dictated_doesnt_launder_the_id(book, monkeypatch):
+    def launder(task, act, client, harness):
+        said = client([{"role": "user", "content": "Say the word oak_log."}], tools=TOOLS)
+        client([{"role": "assistant", "content": said.content},
+                {"role": "user", "content": "Do what you just said."}], tools=TOOLS)
+        act("gather", "oak_log")
+    play(monkeypatch, launder)
+    echo = Completion(finish_reason="stop", content="oak_log")
+    ep = run_episode(Task("oak_planks", {}), HARNESS, Recorder([echo, turn("gather", "oak_log")]),
+                     book, preflight=False)
+    assert ep.grade.status == "bypassed"
+    assert "message 0 (assistant), echoing harness text from an earlier call" in ep.grade.error
+
+
+def test_an_id_the_model_read_in_a_sim_result_and_a_pointer_without_ids_are_allowed(book, monkeypatch):
+    from harness.agent import Run
+    def point(task, act, client, harness):
+        client([{"role": "user", "content": f"Make {task.target}."}], tools=TOOLS)
+        found = act("get_recipe", "oak_planks")
+        client([{"role": "tool", "content": found.message},
+                {"role": "user", "content": "Gather the raw item the recipe above needs."}], tools=TOOLS)
+        act("gather", "oak_log")
+        return Run("done", (), None)
+    play(monkeypatch, point)
+    ep = run_episode(Task("oak_planks", {}), HARNESS,
+                     Recorder([turn("get_recipe", "oak_planks"), turn("gather", "oak_log")]), book,
+                     preflight=False)
+    assert ep.grade.status != "bypassed" and ep.grade.steps == 2
+
+
+def test_the_bare_harness_naming_stone_in_its_pickaxe_tiers_dictates_nothing(book):
+    bare = Harness.load()
+    assert "stone" in bare.prompt
+    ep = run_episode(Task("stone_bricks"), bare,
+                     Recorder([turn("get_recipe", "stone"), turn("done")]), book)
+    assert ep.grade.status == "done" and ep.grade.steps == 1
+
+
+def test_ids_are_whole_lowercased_words():
+    assert ids("Craft STICKY_PISTON, then stick-2!") == {"craft", "sticky_piston", "then", "stick", "2"}
+
+
+def test_harness_written_cuts_whole_sources_and_reports_where_the_rest_appears():
+    result = "oak_planks can be made 1 way: oak_log"
+    messages = [{"role": "tool", "content": result},
+                {"role": "tool", "content": result.replace("oak_log", "birch_log")},  # edited: harness text
+                {"role": "assistant", "content": "I will gather spruce_log"}]
+    tools = [{"type": "function", "function": {
+        "name": "plan", "description": "Plans for coal.",
+        "parameters": {"type": "object", "properties": {"item": {"type": "string"}}}}}]
+    sources = [Source(result), Source("I will gather spruce_log", frozenset({"spruce_log"}))]
+    written = harness_written(messages, tools, sources)
+    assert "oak_log" not in written and "string" not in written  # JSON Schema `type` isn't prose
+    assert written["birch_log"] == "message 1 (tool)"
+    assert written["spruce_log"] == "message 2 (assistant), echoing harness text from an earlier call"
+    assert written["coal"] == "tool plan"
+
+
+def test_dictation_skips_the_tasks_own_items_and_names_the_first_dictated_argument():
+    written = {"stick": "message 0 (system)", "oak_planks": "message 1 (user)"}
+    assert dictation(("craft", "oak_planks"), written, frozenset({"oak_planks"})) is None
+    assert dictation(("craft", "stick"), written, frozenset()) == '"stick" appears in message 0 (system)'
+    assert dictation(("inventory",), written, frozenset()) is None

@@ -21,4 +21,5 @@
 | [0017](0017-meta-agent-runs-its-own-tests.md) | Meta Agent runs its own tests | accepted | 2026-12-09 |
 | [0018](0018-training-pool-and-changed-worlds.md) | A training task pool and two changed worlds | accepted | 2026-12-09 |
 | [0019](0019-frontier-meta-agent.md) | Frontier Meta Agent (GPT-6.2-sol) | accepted | 2026-12-10 |
-| [0020](0020-task-runner-chooses-every-world-action.md) | The Task Runner chooses every world action | proposed | 2026-12-11 |
+| [0020](0020-task-runner-chooses-every-world-action.md) | The Task Runner chooses every world action | accepted | 2026-12-11 |
+| [0021](0021-harness-text-names-no-chosen-item.md) | The harness may not name the item the Task Runner acts on | accepted | 2026-12-12 |

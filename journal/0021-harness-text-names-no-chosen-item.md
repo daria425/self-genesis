@@ -1,0 +1,84 @@
+# ADR-0021: The harness may not name the item the Task Runner acts on
+
+**Date**: 2026-12-12
+**Status**: accepted (2026-12-12)
+**Deciders**: Daria, Claude
+
+## Context
+
+ADR-0020 made every world action come from an lfm tool call. In s36–s39, GPT-6.2-sol met it on the first submit in all four sessions by dictation: a code planner looks up the whole recipe tree through free `get_recipe` calls, works out the route, and for each step sends lfm a fresh 2-message conversation ("Plan step 1/5: call gather with … The exact literal item ID is `…`"). lfm copies the call. All four reached 1.0 / 1.0 with zero `bypassed` runs. lfm is a typist; the result still doesn't answer whether a better harness makes the weak model play better.
+
+Dictation needs the answer, the exact item or recipe id, to reach lfm through text the harness wrote. That is checkable now that the episode report records what lfm was sent on every call (`request` in `model_calls`, commit `06d14ab`).
+
+It also matters for the LoRA step (ADR-0018): trajectories where lfm copies an instruction teach it nothing once the bare prompt replaces the instruction.
+
+## Decision
+
+Two rules, both enforced in frozen code (`frozen/runner/episode.py`), both ending the run `bypassed`:
+
+**1. Every sim call is an lfm tool call, lookups included.** `get_recipe` and `inventory` go through the same guard as `gather` / `craft` / `smelt` (ADR-0020's `_Choices`): they run only if they match an unused lfm tool call from a request that offered the world actions and forced no tool. Harness code can no longer scout the recipe tree itself; whatever it knows about the world, lfm looked up.
+
+**2. A world action's argument may not come from harness-written text.** When a reply's world action is added to the pool of choices, its arguments (item or recipe id) are checked against the request that produced it. The action is **dictated** if an argument appears, as a whole id (bounded by characters that can't be in an id), in any harness-written part of that request. A dictated choice authorises nothing; acting on it is `bypassed`, with an error that names the id and where it appeared, e.g. `world action dictated by the harness: craft stick; "stick" appears in the system message`.
+
+Not harness-written (the id may appear there freely):
+- **Sim results:** verbatim copies of text the sim returned during this episode (to lfm's own calls, by rule 1).
+- **lfm's own replies:** verbatim copies of an earlier reply's content or tool-call arguments, as recorded by `_Watched`. A forged assistant message is harness text.
+- **The task:** the target and the starting inventory's items are given by the task, so they're exempt wherever they appear.
+- **The bare harness:** verbatim spans of the v0 prompt and tool schemas (a frozen copy). The bare prompt mentions `stone` in the pickaxe tiers; it dictates nothing and shouldn't trip the rule.
+
+Everything else in the request is harness-written: system and user messages, nudges, tool names and descriptions, outputs of the harness's own tools, reformatted recipes.
+
+An id that appears nowhere in the request (lfm guessed it, as the bare harness often does) is lfm's own choice and passes.
+
+**Still allowed:** prompts, lessons and examples that don't name world items; control flow, retries, critics, re-asks; choosing which sim results to show and in what order; pointers without ids ("craft the first recipe in the last result").
+
+**Meta Agent prompt:** states both rules, the exemptions and that the error names the id, so it isn't left to find out by failing.
+
+**Retro-check before accepting:** the qwen bests `best/s28..s31` call sim lookups only from lfm's tool calls? (s29's `plan_craft` calls `get_recipe` itself, which rule 1 would now forbid.) Do their prompts or lessons name items lfm then acts on? Old runs have no recorded requests, but a bare-loop harness's messages are its prompt plus verbatim sim results and lfm replies, so grepping the prompts and lesson files for world ids answers it. If s28–s31 fail the new rule, qwen is rerun on it (planned anyway: qwen last, on the final rule).
+
+**ADR-0020** is marked accepted, with "dictation found in s36–s39" as its outcome and this ADR as the follow-up.
+
+## Alternatives Considered
+
+### Report dictation, don't forbid it
+
+- **Pros**: keeps every lever; no false positives.
+- **Cons**: a count next to the score is easy to ignore, and an exact-call check (`craft stick`) is beaten by rephrasing.
+- **Why not**: the project's rule is that the Meta Agent can't touch what scores it; a number it can trade off isn't that.
+
+### Runner owns the loop (harness changes only prompt, tools, config)
+
+- **Pros**: hardest to get around.
+- **Cons**: big re-scope; removes the planner-code and control-flow levers from AGENTS.md.
+- **Why not**: rule 2 keeps those levers and blocks the specific harm.
+
+### No world ids anywhere in harness text
+
+- **Pros**: simpler to state and check; no per-action matching.
+- **Cons**: common words are item ids (`stick`, `stone`, `chest`, `torch`), so ordinary prose would trip it on runs where lfm never acts on that word.
+- **Why not**: rule 2 only fires on the id lfm actually acted on.
+
+### Rule 2 only, lookups stay free
+
+- **Pros**: smaller change; harness tools like `recipe_tree` that look things up internally keep working (their output still can't name the acted-on id).
+- **Cons**: the planner keeps the whole tree and can steer with curated, verbatim sim results plus id-free pointers.
+- **Why not**: rule 1 makes lfm drive discovery, which is the habit changed worlds and LoRA training need. Decided 2026-12-12: keep rule 1.
+
+## Consequences
+
+### Positive
+
+- The s36–s39 harness is `bypassed` on its first world action.
+- Harness gains have to be habits or context, the kind that can carry over to changed worlds and into LoRA training data.
+- No new data to collect: it reads the `request` the report already records.
+
+### Negative
+
+- Removes part of two levers: harness tools that touch the sim or write item names (`recipe_tree`, `raw_cost`), and context formatting that rewrites recipes in the harness's own words. Lessons must be stated without item names (`yields round up, so craft enough batches`, not `… 2 batches for 5 sticks`). AGENTS.md's lever list needs updating.
+- False positives are possible where a harness's generic wording happens to be the id lfm acts on (an example that says `crafting_table`). The error names the id and the message, so it's fixable from the digest.
+
+### Risks
+
+- **Encoding:** the check matches whole ids, so spelling one out (`oak` then `_log`, letters with spaces) passes. That would be plain in the diff; if sol finds it, it's the next finding, the way dictation was for ADR-0020.
+- **Pointer steering:** a planner over lfm's own lookups can still point ("the second recipe above") without naming. lfm has to resolve the pointer, which is at least a skill; it's the residual we accept.
+- **In-process tricks** (`act.__self__`) stay open until Docker/process isolation, as in ADR-0020.

@@ -138,6 +138,11 @@ One session is one conversation. Every submit is scored and the result comes bac
 
 ## Next
 
-- **Frontier Meta Agent, with the rule in code:** make the frozen runner require that lfm chooses every action, then rerun GPT-6.2-sol and compare against s28–s31.
-- **Training lfm itself:** move the best harness's habits into lfm's weights (LoRA), trained on a pool of 331 tasks outside the eval (built). Changed worlds (renamed items, changed rules) come with it, to tell learned habits from a memorised world.
+- **Frontier Meta Agent, with the rule in code:** lfm choosing every action wasn't enough: GPT-6.2-sol's harness dictated each move and lfm copied it. Next rule: the harness may not name the item lfm acts on, and lfm makes every lookup itself. Then rerun GPT-6.2-sol, and qwen on the same rule.
+- **Training lfm itself:** move the best harness's habits into lfm's weights (LoRA), trained on a pool of 331 tasks outside the eval (built). Changed worlds (renamed items, changed rules) come with it, to tell learned habits from a memorised world. The comparison, on the changed worlds:
+  - bare harness + plain lfm: the floor
+  - best harness + plain lfm: do harness gains carry over to a world nobody has seen?
+  - **bare harness + trained lfm: did the gains move into the weights?** (the main result)
+  - best harness + trained lfm: do the two add up?
+  - bare harness + lfm trained on the solver's perfect plans: the ceiling, and a check for memorising — it should do well in the original world and drop when the rules change
 - **Longer runs:** memory or compaction for the Meta Agent's growing context.

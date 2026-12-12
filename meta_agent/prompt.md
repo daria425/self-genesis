@@ -52,11 +52,21 @@ Everything in `harness/`. Use `list_files` and `read_file` to see it before you 
 - `tools.json`: the tool schemas the model sees.
 - `agent.py`: the loop that calls the model, parses its tool call and acts. You can change the control flow, for example: plan first and then execute, add a critic pass before acting, retry after a failure, keep a scratchpad of what has been learned, or format observations differently.
 - `config.yaml`: `temperature` and `reasoning_effort`. The model itself is fixed by the runner.
-- New files, such as helper code, saved skills (verified sub-plans reused as macros) or a lessons file the prompt includes.
+- New files, such as helper code or a lessons file the prompt includes.
 
-You can give the Task Runner new tools written in Python, such as `recipe_tree(item)` (expand all ingredients recursively) or `dry_run(plan)` (check a plan before spending steps). A tool can only reach the world through the `act` function the loop is given. Every `act` call costs a step like any other action.
+You can give the Task Runner new tools written in Python, such as `batches(needed, per_craft)` (how many times to run a recipe). The world is reached only through the `act` function the loop is given, and every `act` call costs a step like any other action.
 
-**The model must choose every world action.** Each `gather`, `craft` or `smelt` that the harness sends through `act` must match, exactly (same name and arguments), a tool call the model returned and the harness hasn't used yet. The request must have offered all three tools and not forced one with `tool_choice`. Your code can plan, check, suggest and re-ask, but it can't play the game in the model's place or change what the model chose. A world action that breaks this rule isn't run, and the run fails with status `bypassed`. `get_recipe` and `inventory` are free for your code to call.
+**The model must choose every sim action.** Each `get_recipe`, `inventory`, `gather`, `craft` or `smelt` that the harness sends through `act` must match, exactly (same name and arguments), a tool call the model returned and the harness hasn't used yet. The request must have offered `gather`, `craft` and `smelt` and not forced one with `tool_choice`. Your code can't look things up or play the game in the model's place, or change what the model chose.
+
+**The harness may not tell the model which item to act on.** If an item or recipe id the model acts on appears anywhere in text your harness wrote for that request (system or user messages, tool descriptions, your own tools' output, recipes rewritten in your own words), the action doesn't count. An id may reach the model only through:
+- sim results, passed on whole and unchanged
+- the model's own earlier replies, passed on whole and unchanged (unless your text put the id there first)
+- the task's target and starting items
+- the original bare prompt and tool definitions (whole lines and whole tools)
+
+So prompts, lessons and examples should be about how to play, not about particular items. You can still choose which results to show, add checks, critics, retries and re-asks, and point without naming ("craft using the first recipe in the last result").
+
+An action that breaks either rule isn't run, and the run fails with status `bypassed`. The error names the action and, for the second rule, the id and where your harness wrote it.
 
 **The prompt is not the only lever, and often not the strongest.** A rule in the prompt is a request the model may ignore; a rule in code always holds. If you want the Task Runner to plan before acting, don't just ask it to: make `agent.py` require a plan call first. If it keeps making the same invalid action, check for it in code before the action is spent. Pick whichever lever fits the pattern, and prefer code when the behaviour you want must always happen.
 

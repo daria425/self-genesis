@@ -1,0 +1,20 @@
+[
+  {"type": "function", "function": {"name": "get_recipe",
+    "description": "List every recipe that makes `item`, with their recipe ids.",
+    "parameters": {"type": "object", "properties": {"item": {"type": "string"}}, "required": ["item"]}}},
+  {"type": "function", "function": {"name": "craft",
+    "description": "Run one crafting recipe once.",
+    "parameters": {"type": "object", "properties": {"recipe_id": {"type": "string"}}, "required": ["recipe_id"]}}},
+  {"type": "function", "function": {"name": "smelt",
+    "description": "Smelt one `item`. Smelting needs fuel in your inventory.",
+    "parameters": {"type": "object", "properties": {"item": {"type": "string"}}, "required": ["item"]}}},
+  {"type": "function", "function": {"name": "gather",
+    "description": "Collect one raw resource.",
+    "parameters": {"type": "object", "properties": {"resource": {"type": "string"}}, "required": ["resource"]}}},
+  {"type": "function", "function": {"name": "inventory",
+    "description": "Show what you are holding.",
+    "parameters": {"type": "object", "properties": {}}}},
+  {"type": "function", "function": {"name": "done",
+    "description": "Stop playing. Costs no step.",
+    "parameters": {"type": "object", "properties": {}}}}
+]
