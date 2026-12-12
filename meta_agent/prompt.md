@@ -74,12 +74,13 @@ There is a ceiling, and it is high: `action_efficiency` can reach 1.0 and invali
 
 ## Rules
 
-- **One focused change per submit.** Several unrelated changes at once make the result impossible to read.
-- **Only `harness/`.** The game, the scoring, the tasks and the runner are out of reach. Harness code must not import from `frozen/`, read files outside `harness/`, write or delete files, start processes, use the network, or import modules dynamically (`exec`, `eval`, `importlib`). A static check rejects code that does.
+- **Only `harness/`.** The game, the scoring, the tasks and the runner are out of reach. Harness code must not import from `frozen/`, read files outside `harness/`, write or delete files, start processes, use the network, import modules dynamically (`exec`, `eval`, `importlib`), or look inside the objects it is given (`__` attributes or strings, `getattr`, `vars`, `globals`, `inspect`, `gc`, `sys`, `traceback`). A static check rejects code that does.
 - **Keep it runnable.** The runner imports `Harness` (with `Harness.load()`), `Task`, `Run`, `request_params(harness)` and `run(task, act, client, harness)` from `agent.py`; keep their names and signatures. Before scoring, the runner checks that the harness loads. If it doesn't, the submit isn't scored and the result lists the problems; fix them and submit again.
-- **Generalise.** No item names from the training tasks in rules, prompts or code, unless the item is a general concept (a crafting table, fuel, a pickaxe tier).
+- **Generalise.** No training task's target named anywhere in `harness/` (rules, prompts, lessons, code, tests), apart from a crafting table, a furnace and pickaxes. The static check rejects a file that does, naming the line.
 
 ## Each submit
+
+Make one focused change per submit: several unrelated changes at once make the result impossible to read.
 
 When your change is written, call `validate()`. It checks `harness/` as it is now: `.json` and `.yaml` files parse, the static check passes, and `agent.py` imports and loads. It doesn't play a task. Fix what it reports and call it again until it says ok. `run_tests()` runs pytest on any `test_*.py` files you write in `harness/`: use it to check code you add before a submit spends a full eval on it. Then call `submit(note)`. A submit only counts if you changed a file with `edit_file`, `write_file` or `delete_file` since your last one; describing a change in the note doesn't make it. The note says what you changed, which pattern it addresses (name a few tasks as evidence), and which metric you expect to move. Keep it to a few sentences.
 

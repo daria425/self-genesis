@@ -4,7 +4,11 @@
 2. `static_problems`: harness code doesn't reach past `act` and `client`. No `frozen`
    imports (the recipe book or sim read directly would skip lookup costs), no process,
    network or dynamic imports, and no file writes (memory carried from gate tasks into later
-   runs). This is an AST scan, so it's a tripwire, not a sandbox; Docker comes later.
+   runs). No introspection either: `__` attributes (`act.__closure__`), `getattr` and friends,
+   `inspect` / `gc` / `sys` / `traceback`, or strings holding `__` (`"{0.__self__}".format`),
+   which could reach the sim behind `act` (ADR-0021). And no training-task target named
+   anywhere in `harness/` (`name_problems`), apart from general items. This is a scan, so it's
+   a tripwire, not a sandbox; Docker comes later.
    `if __name__ == "__main__":` blocks are skipped: they never run in an eval.
 3. `data_problems` and `load_problems`: data files parse and the harness imports and loads
    (in a subprocess). The improvement loop runs these; a crash while playing shows up in the
@@ -23,6 +27,7 @@ import ast
 import json
 import logging
 import os
+import re
 import subprocess
 import sys
 from collections.abc import Iterable
@@ -30,11 +35,18 @@ from pathlib import Path
 
 import yaml
 
+from frozen.tasks.tasks import load as load_tasks
+
 log = logging.getLogger(__name__)
 
 BANNED_MODULES = ("frozen", "subprocess", "shutil", "socket", "httpx", "requests", "urllib",
-                  "importlib", "ctypes", "multiprocessing")
+                  "importlib", "ctypes", "multiprocessing", "inspect", "gc", "sys", "traceback",
+                  "builtins")
 BANNED_CALLS = ("exec", "eval", "compile", "__import__")
+INTROSPECTION = ("getattr", "setattr", "delattr", "vars", "globals", "locals")  # any use
+ALLOWED_DUNDERS = ("__init__",)  # super().__init__()
+# Items the prompt may name although they're training targets: general concepts.
+GENERAL_ITEMS = ("crafting_table", "furnace")
 BANNED_METHODS = ("write_text", "write_bytes", "unlink", "rmdir", "mkdir", "touch")  # pathlib
 BANNED_OS = ("remove", "unlink", "rename", "replace", "rmdir", "removedirs", "makedirs", "mkdir",
              "system", "popen", "fork", "kill") + tuple(f"exec{s}" for s in ("l", "v", "ve", "vp"))
@@ -110,12 +122,50 @@ def problems_in(source: str, name: str) -> list[str]:
         elif isinstance(node, ast.Constant) and isinstance(node.value, str) and (
                 "frozen" in node.value.split("/") or "frozen." in node.value):
             out.append(f"{where}: refers to frozen/ in a string")
+        elif isinstance(node, ast.Constant) and isinstance(node.value, str) and "__" in node.value:
+            out.append(f"{where}: a string holding '__' (introspection)")
+        if isinstance(node, ast.Name) and node.id in INTROSPECTION:
+            out.append(f"{where}: uses {node.id}")
+        elif (isinstance(node, ast.Attribute) and node.attr.startswith("__")
+              and node.attr not in ALLOWED_DUNDERS):
+            out.append(f"{where}: uses .{node.attr}")
+    return out
+
+
+def general(item: str) -> bool:
+    """An item the prompt lets the harness name: a crafting table, a furnace, a pickaxe tier.
+    Pure."""
+    return item in GENERAL_ITEMS or item.endswith("_pickaxe")
+
+
+def training_names() -> frozenset[str]:
+    """The training tasks' targets that aren't general items."""
+    return frozenset(t.target for t in load_tasks("train") if not general(t.target))
+
+
+def names_in(text: str, name: str, names: frozenset[str]) -> list[str]:
+    """Each line of a file that names a training item, as a whole id-like word. Pure."""
+    out = []
+    for n, line in enumerate(text.splitlines(), 1):
+        found = sorted(set(re.findall(r"[a-z0-9_]+", line.lower())) & names)
+        out += [f"{name}:{n}: names the training item {w}" for w in found]
+    return out
+
+
+def name_problems(harness_dir: Path, names: frozenset[str] | None = None) -> list[str]:
+    """`names_in` for every file under harness_dir (prompt, lessons, tools, code)."""
+    names = training_names() if names is None else names
+    out = []
+    for path in sorted(harness_dir.rglob("*")):
+        if path.is_file() and "__pycache__" not in path.parts:
+            out += names_in(path.read_text(errors="replace"),
+                            str(path.relative_to(harness_dir.parent)), names)
     return out
 
 
 def static_problems(harness_dir: Path) -> list[str]:
-    """`problems_in` for every .py file under harness_dir."""
-    out = []
+    """`problems_in` for every .py file under harness_dir, then `name_problems`."""
+    out = name_problems(harness_dir)
     for path in sorted(harness_dir.rglob("*.py")):
         if "__pycache__" in path.parts:
             continue

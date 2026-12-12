@@ -486,7 +486,16 @@ def run_episode(
         watched = _Watched(client, sim, model, provider, choices)
         crashed = False
         try:
-            outcome = run(task, choices.act, watched, harness)
+            # Plain functions, not the objects: their fields (`sim`, `choices`) would let the
+            # harness act or add choices without the model. What's left (`__closure__`, frames)
+            # is closed by the static check (`frozen/runner/check.py`).
+            def act(*action: Any) -> Any:
+                return choices.act(*action)
+
+            def chat(messages: list[dict], **params: Any) -> Any:
+                return watched(messages, **params)
+
+            outcome = run(task, act, chat, harness)
         except Bypassed as e:
             outcome = Run("bypassed", (), str(e))
         except Exception as e:

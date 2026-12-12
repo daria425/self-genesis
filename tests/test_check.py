@@ -6,8 +6,8 @@ from pathlib import Path
 
 import pytest
 
-from frozen.runner.check import (TEST_SHOWN, outside_harness, problems_in, pytest_report, run_tests,
-                                 validate)
+from frozen.runner.check import (TEST_SHOWN, names_in, outside_harness, problems_in, pytest_report,
+                                 run_tests, training_names, validate)
 
 
 @pytest.mark.parametrize("src", [
@@ -24,6 +24,14 @@ from frozen.runner.check import (TEST_SHOWN, outside_harness, problems_in, pytes
     "p = '../frozen/tasks/tasks.json'",
     "def f():\n    import frozen\n",          # nested code is scanned too
     "def broken(:\n",
+    # introspection that could reach the sim behind `act` (ADR-0021)
+    "sim = act.__closure__[0].cell_contents",
+    "f = getattr\nf(act, 'x')",
+    "vars(act)",
+    "import sys\nsys._getframe()",
+    "from inspect import getclosurevars",
+    "'{0.__self__}'.format(act)",
+    "import operator\noperator.attrgetter('__self__')(act)",
 ])
 def test_reaching_past_act_and_client_is_a_problem(src):
     assert problems_in(src, "harness/x.py")
@@ -36,6 +44,7 @@ def test_reaching_past_act_and_client_is_a_problem(src):
     '"""Talks to frozen.llm.client.Completion, by attribute only."""',
     "if __name__ == '__main__':\n    from frozen.sim.sim import Sim\n",
     "import os\nkey = os.environ.get('X')",
+    "class Plan(list):\n    def __init__(self):\n        super().__init__()",
 ])
 def test_ordinary_harness_code_passes(src):
     assert problems_in(src, "harness/x.py") == []
@@ -44,6 +53,21 @@ def test_ordinary_harness_code_passes(src):
 def test_problem_says_where():
     assert problems_in("x = 1\nimport frozen", "harness/agent.py") == [
         "harness/agent.py:2: imports frozen"]
+
+
+def test_names_in_finds_whole_training_names_per_line():
+    names = frozenset({"torch", "lead"})
+    text = "Light a torch first.\nRedstone_torch is fine, so is leader.\nTORCH or lead"
+    assert names_in(text, "harness/prompt.md", names) == [
+        "harness/prompt.md:1: names the training item torch",
+        "harness/prompt.md:3: names the training item lead",
+        "harness/prompt.md:3: names the training item torch"]
+
+
+def test_training_names_are_the_train_targets_without_general_items():
+    names = training_names()
+    assert "glowstone" in names and "arrow" not in names  # arrow is held back
+    assert not any(n.endswith("_pickaxe") or n in ("crafting_table", "furnace") for n in names)
 
 
 def test_changes_outside_harness_are_flagged():
@@ -66,6 +90,11 @@ def repo(tmp_path):
 
 def test_the_current_harness_validates(repo):
     assert validate(repo).startswith("ok")
+
+
+def test_a_lessons_file_naming_a_training_item_fails_validate(repo):
+    (repo / "harness" / "lessons.md").write_text("For glowstone, gather glowstone_dust first.\n")
+    assert validate(repo) == "harness/lessons.md:1: names the training item glowstone"
 
 
 def test_broken_data_files_are_reported_with_their_names(repo):

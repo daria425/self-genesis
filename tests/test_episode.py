@@ -472,3 +472,14 @@ def test_dictation_skips_the_tasks_own_items_and_names_the_first_dictated_argume
     assert dictation(("craft", "oak_planks"), written, frozenset({"oak_planks"})) is None
     assert dictation(("craft", "stick"), written, frozenset()) == '"stick" appears in message 0 (system)'
     assert dictation(("inventory",), written, frozenset()) is None
+
+
+def test_the_harness_gets_plain_functions_with_no_sim_behind_their_fields(book, monkeypatch):
+    from frozen.runner import episode
+    code = ("def run(task, act, client, harness):\n"
+            "    client.sim.do('gather', 'oak_log')\n")  # a field of the client object until ADR-0021
+    ns = {}
+    exec(compile(code, str(episode.HARNESS_CODE / "agent.py"), "exec"), ns)
+    play(monkeypatch, ns["run"])
+    ep = run_episode(Task("oak_planks", {}), HARNESS, Recorder([]), book, preflight=False)
+    assert ep.grade.status == "crashed" and ep.report["log"] == []
