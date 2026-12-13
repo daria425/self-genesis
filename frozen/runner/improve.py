@@ -18,9 +18,9 @@ told: no verdict, nothing from the gate).
 - Baselines (train and gate) are taken once, before the Meta Agent starts, and reused from
   `runs/` when an eval of the same harness content (`harness_hash`) on the same world
   (`world_hash`), model and provider exists.
-- Candidate evals and the load check happen in subprocesses in the worktree, because `frozen/`
-  imports `harness.agent` and the edited code has to be imported fresh. Eval reports still go to
-  the main repo's `runs/`.
+- Candidate evals run as subprocesses in the worktree, so they play the harness edited there.
+  Harness code itself only ever runs in a container (ADR-0022): every episode, the load check
+  and `run_tests`. Eval reports still go to the main repo's `runs/`.
 - Each submit is appended to `runs/meta/<session>/history.jsonl`, with its diff next to it;
   the first message is saved there too, and `session.json` at the end.
 - Langfuse: one session (`meta-<session>`) holding the Meta Agent trace and every eval.

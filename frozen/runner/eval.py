@@ -28,9 +28,10 @@ from langfuse import get_client, propagate_attributes
 
 from frozen.data.recipes import RecipeBook
 from frozen.llm.client import OpenRouterChat, chat_for
+from frozen.runner.container import ContainerPlayer
 from frozen.runner.episode import TASK_RUNNER_MODEL, TASK_RUNNER_PROVIDER, run_episode
+from frozen.runner.play import Player, Task
 from frozen.tasks.tasks import Bucket, TaskSpec, load
-from harness.agent import Harness, Task, request_params
 
 log = logging.getLogger(__name__)
 
@@ -130,13 +131,13 @@ def infra_ids(results: Sequence[dict[str, Any]]) -> list[str]:
             if "report" in r and r["report"]["grade"]["status"] == "infra_error"]
 
 
-def _one(spec: TaskSpec, harness: Harness, client: OpenRouterChat, book: RecipeBook,
+def _one(spec: TaskSpec, player: Player, client: OpenRouterChat, book: RecipeBook,
          session_id: str, tags: Sequence[str], model: str, provider: str) -> dict[str, Any]:
     out: dict[str, Any] = {"id": spec.id, "tags": list(spec.tags)}
     try:
         with propagate_attributes(session_id=session_id, tags=[spec.bucket, *tags],
                                   metadata={"task_id": spec.id, "bucket": spec.bucket}):
-            ep = run_episode(Task(spec.target, dict(spec.start)), harness, client, book,
+            ep = run_episode(Task(spec.target, dict(spec.start)), player, client, book,
                              preflight=False, model=model, provider=provider)
         out["report"] = ep.report
     except Exception as e:  # a runner bug on one task shouldn't lose the whole eval
@@ -147,7 +148,7 @@ def _one(spec: TaskSpec, harness: Harness, client: OpenRouterChat, book: RecipeB
 
 def run_eval(
     bucket: Bucket,
-    harness: Harness | None = None,
+    player: Player | None = None,
     client: OpenRouterChat | None = None,
     book: RecipeBook | None = None,
     workers: int | None = None,
@@ -162,14 +163,16 @@ def run_eval(
     `{run_id, bucket, model, provider, harness_hash, world_hash, session_id, summary, results}`.
 
     The Langfuse session defaults to the run id; the improvement loop passes its own so an
-    iteration's evals sit together.
+    iteration's evals sit together. `player` runs the harness: by default `harness/` in its
+    container (ADR-0022). The preflight loads it there, so no Docker or a harness that doesn't
+    load stops the eval before any task.
     """
-    harness = harness or Harness.load()
+    player = player or ContainerPlayer(HARNESS_DIR)
     client = client or chat_for(provider)
     book = book or RecipeBook()
     # build the lazy indexes before threads share the book
     book.all(), book.get("stick"), book.smelting_for("iron_ore"), book.raw_items
-    client.check_supported({**request_params(harness), "model": model, "provider": provider})
+    client.check_supported({**player.params(), "model": model, "provider": provider})
     run_id = run_id or datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
     session_id = session_id or run_id
     version, world = harness_hash(), world_hash()
@@ -180,7 +183,7 @@ def run_eval(
 
     def play(batch: Sequence[TaskSpec], extra: Sequence[str] = ()) -> list[dict[str, Any]]:
         with ThreadPoolExecutor(min(workers, len(batch))) as pool:
-            return list(pool.map(lambda s: _one(s, harness, client, book, session_id,
+            return list(pool.map(lambda s: _one(s, player, client, book, session_id,
                                                 [*tags, *extra], model, provider), batch))
 
     results = play(specs)

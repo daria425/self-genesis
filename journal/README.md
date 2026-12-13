@@ -23,4 +23,4 @@
 | [0019](0019-frontier-meta-agent.md) | Frontier Meta Agent (GPT-6.2-sol) | accepted | 2026-12-10 |
 | [0020](0020-task-runner-chooses-every-world-action.md) | The Task Runner chooses every world action | accepted | 2026-12-11 |
 | [0021](0021-harness-text-names-no-chosen-item.md) | The harness may not name the item the Task Runner acts on | accepted | 2026-12-12 |
-| [0022](0022-harness-code-runs-in-a-container.md) | Harness code runs in a container | proposed | 2026-12-12 |
+| [0022](0022-harness-code-runs-in-a-container.md) | Harness code runs in a container | accepted | 2026-12-12 |

@@ -4,8 +4,9 @@
     uv run python scripts/eval.py gate --workers 2 --model anthropic/claude-sonnet-5.5
 
 Writes runs/<run_id>/<bucket>.json; traces share the run id as their Langfuse session
-unless `--session` is given. The improvement loop calls this in a subprocess, so the
-harness is imported fresh after the Meta Agent edits it.
+unless `--session` is given. The improvement loop calls this in a subprocess, in the session's
+worktree, so the harness played is the one the Meta Agent edited there. Harness code runs in a
+container per task (ADR-0022), never in this process.
 """
 
 import argparse
@@ -22,7 +23,6 @@ from dotenv import load_dotenv  # noqa: E402
 from frozen.runner.episode import TASK_RUNNER_MODEL, TASK_RUNNER_PROVIDER  # noqa: E402
 from frozen.runner.eval import RUNS, run_eval  # noqa: E402
 from frozen.tasks.tasks import BUCKETS  # noqa: E402
-from harness.agent import Harness  # noqa: E402
 
 log = logging.getLogger("eval")
 
@@ -47,8 +47,7 @@ def main() -> None:
     for name in ("eval", "frozen.runner.eval", "frozen.runner.episode"):
         logging.getLogger(name).setLevel(logging.INFO)
 
-    harness = Harness.load()
-    out = run_eval(args.bucket, harness, workers=args.workers, model=args.model,
+    out = run_eval(args.bucket, workers=args.workers, model=args.model,
                    provider=args.provider,
                    run_id=args.run_id, session_id=args.session, tags=args.tag, out_dir=args.runs)
     log.info("\n%s", json.dumps(out["summary"], indent=2))

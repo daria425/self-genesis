@@ -21,7 +21,7 @@ from dotenv import load_dotenv  # noqa: E402
 from langfuse import get_client  # noqa: E402
 
 from frozen.runner.episode import TASK_RUNNER_MODEL, TASK_RUNNER_PROVIDER, run_episode  # noqa: E402
-from harness.agent import Harness, Task  # noqa: E402
+from frozen.runner.play import Task  # noqa: E402
 
 log = logging.getLogger("try_model")
 
@@ -39,15 +39,13 @@ def main() -> None:
     logging.basicConfig(level=logging.WARNING, format="%(message)s")
     log.setLevel(logging.INFO)
 
-    harness = Harness.load()
-
     log.info("model=%s provider=%s target=%s", args.model, args.provider, args.target)
-    ep = run_episode(Task(args.target), harness, model=args.model, provider=args.provider)
-    for n, turn in enumerate(ep.run.turns, 1):
-        thought = " ".join((turn.reasoning or "").split())[-120:]
-        log.info("%3d. %-40s | ...%s", n, turn.action or turn.reply, thought)
-        if turn.observation is not None:
-            log.info("       -> %s", turn.observation.splitlines()[0])
+    ep = run_episode(Task(args.target), model=args.model, provider=args.provider)
+    for n, turn in enumerate(ep.run.turns, 1):  # the harness's own record, as dicts
+        thought = " ".join((turn.get("reasoning") or "").split())[-120:]
+        log.info("%3d. %-40s | ...%s", n, turn.get("action") or turn.get("reply"), thought)
+        if turn.get("observation") is not None:
+            log.info("       -> %s", str(turn["observation"]).splitlines()[0])
     log.info("\n%s", json.dumps(ep.report["grade"], indent=2))
     get_client().flush()
 

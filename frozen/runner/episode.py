@@ -11,9 +11,13 @@ timed, routed, graded or scored:
 - the run's `status`: decided here from what the client and sim saw (`verdict`), not taken
   from the harness, because `infra_error` runs are left out of scoring and a harness that
   could label its own failures `infra_error` would be editing what scores it
-- a harness that raises while playing: the run is graded as it stands, status `crashed`, with
-  the error and the harness line it came from (`blame`). An error raised in our own code
-  still propagates, and the eval runner counts it as a runner crash.
+- where harness code runs: never in this process. A `Player` runs it (ADR-0022): in every eval a
+  fresh container per episode (`frozen.runner.container`) that holds only `harness/`, and that
+  reaches the world only through the `act` and `chat` answered here.
+- a harness that raises while playing, or whose container dies, runs out of time or breaks the
+  protocol: the run is graded as it stands, status `crashed`, with the error and the harness
+  line it came from. An error raised in our own `act` or `chat` still propagates, and the eval
+  runner counts it as a runner crash.
 - a harness whose last model call the server rejected as invalid (client error kind
   `request`: HTTP 400, 413, 422) is graded `crashed` too, with the server's message: it built
   that request. It isn't `infra_error`, which would leave it out of scoring.
@@ -30,11 +34,9 @@ timed, routed, graded or scored:
 The eval runner (Phase 7) loops this over a task set.
 """
 
-import inspect
 import json
 import logging
 import re
-import traceback
 from collections import Counter
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
@@ -46,9 +48,10 @@ from langfuse import get_client
 from frozen.data.recipes import RecipeBook
 from frozen.grader.grader import WORLD_ACTIONS, Grade, grade, to_dict
 from frozen.llm.client import OpenRouterChat, chat_for
+from frozen.runner.container import ContainerPlayer
+from frozen.runner.play import HarnessCrashed, Player, Run, Task
 from frozen.sim.sim import Sim
 from frozen.solver.solver import solve
-from harness.agent import Harness, Run, Task, request_params, run
 
 log = logging.getLogger(__name__)
 
@@ -97,22 +100,7 @@ BARE = Path(__file__).resolve().parent / "bare"  # frozen copy of the v0 harness
 BARE_LINES = frozenset(line for line in (BARE / "prompt.md").read_text().splitlines() if line.strip())
 BARE_TOOLS = json.loads((BARE / "tools.json").read_text())
 
-HARNESS_CODE = Path(inspect.getfile(Harness)).resolve().parent  # the harness/ that is playing
-OUR_CODE = Path(__file__).resolve().parents[1]               # frozen/
-
-
-def blame(frames: Iterable[tuple[str, int]], harness_dir: Path = HARNESS_CODE,
-          ours: Path = OUR_CODE) -> str | None:
-    """Where in the harness an exception came from (`harness/agent.py:123`), or None when it came
-    from our code. `frames` are (filename, line) outermost first, as in a traceback; the innermost
-    frame that is in `harness_dir` or `ours` decides (library frames are skipped). Pure."""
-    for filename, line in reversed(list(frames)):
-        path = Path(filename).resolve()
-        if path.is_relative_to(harness_dir):
-            return f"{path.relative_to(harness_dir.parent)}:{line}"
-        if path.is_relative_to(ours):
-            return None
-    return None
+HARNESS_DIR = Path(__file__).resolve().parents[2] / "harness"  # the harness/ an eval plays
 
 
 def verdict(harness_status: str, last_error_kind: str | None, refused: bool,
@@ -455,7 +443,7 @@ def scores(g: Grade) -> list[dict[str, Any]]:
 
 def run_episode(
     task: Task,
-    harness: Harness | None = None,
+    player: Player | None = None,
     client: OpenRouterChat | None = None,
     book: RecipeBook | None = None,
     preflight: bool = True,
@@ -467,13 +455,14 @@ def run_episode(
     Preflight and solver run first, so a bad config or an unsolvable task costs nothing.
     `client.check_supported` raises UnsupportedParameters; that's a config error, not an
     episode result. The eval runner preflights once per task set and passes
-    `preflight=False`.
+    `preflight=False`. `player` runs the harness; by default the one in `harness/`, in its
+    container (ADR-0022).
     """
     book = book or RecipeBook()
-    harness = harness or Harness.load()
+    player = player or ContainerPlayer(HARNESS_DIR)
     client = client or chat_for(provider)
     if preflight:
-        client.check_supported({**request_params(harness), "model": model, "provider": provider})
+        client.check_supported({**player.params(), "model": model, "provider": provider})
     plan = solve(task.target, task.start, book)
 
     langfuse = get_client()
@@ -485,26 +474,20 @@ def run_episode(
         choices = _Choices(sim, task)
         watched = _Watched(client, sim, model, provider, choices)
         crashed = False
+        # Plain functions, not the objects: their fields (`sim`, `choices`) would let a player
+        # in this process act or add choices without the model.
+        def act(*action: Any) -> Any:
+            return choices.act(*action)
+
+        def chat(messages: list[dict], **params: Any) -> Any:
+            return watched(messages, **params)
+
         try:
-            # Plain functions, not the objects: their fields (`sim`, `choices`) would let the
-            # harness act or add choices without the model. What's left (`__closure__`, frames)
-            # is closed by the static check (`frozen/runner/check.py`).
-            def act(*action: Any) -> Any:
-                return choices.act(*action)
-
-            def chat(messages: list[dict], **params: Any) -> Any:
-                return watched(messages, **params)
-
-            outcome = run(task, act, chat, harness)
-        except Bypassed as e:
-            outcome = Run("bypassed", (), str(e))
-        except Exception as e:
-            where = blame((f.filename, f.lineno or 0) for f in traceback.extract_tb(e.__traceback__))
-            if where is None:
-                raise
-            log.warning("episode %s: harness crashed at %s: %r", task.target, where, e)
+            outcome = player(task, act, chat)
+        except HarnessCrashed as e:
+            log.warning("episode %s: harness crashed: %s", task.target, e)
             crashed = True
-            outcome = Run("crashed", (), f"harness crashed: {type(e).__name__}: {e} ({where})")
+            outcome = Run("crashed", (), f"harness crashed: {e}")
         last = watched.last
         last_kind = getattr(last, "error_kind", None)
         status = verdict(outcome.status, last_kind, any(r.step == 0 for r in sim.log), crashed,

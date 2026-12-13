@@ -83,7 +83,7 @@ A rough sequence. Each phase gets its own short plan before it starts. After the
 1. **Recipe data:** vendor an mcmeta snapshot and normalise it into our own format. Done; no reachability filter (see `journal/0006`).
 2. **Sim:** inventory, the five actions, gather costs and tool tiers, fuel, the step cap, and specific failure reasons. Done; structured action data in `journal/0007`.
 3. **Solver:** an ILP that computes the optimal plan for a task. Each plan is checked by replaying it in the sim. Done.
-4. **v0 Task Runner:** a bare ReAct harness on OpenRouter over native tool calls (`journal/0009`), traced in Langfuse. Done, except running it in Docker (comes with the agent isolation work).
+4. **v0 Task Runner:** a bare ReAct harness on OpenRouter over native tool calls (`journal/0009`), traced in Langfuse. Done. Its code runs in a Docker container since ADR-0022.
 5. **Grader:** metrics built from the final inventory and the action log, exported as JSON. No text rendering for now; it gets added only if the Meta Agent struggles with the JSON. Done.
 6. **Episode runner and model client:** `run_episode` solves, plays, grades and pushes scores to the trace; our own OpenRouter client (`journal/0008`). Done.
 7. **Tasks:** targets plus starting inventories, split into buckets (see `journal/0005`). Done; picked once by `scripts/pick_tasks.py` into `frozen/tasks/tasks.json`.
@@ -114,7 +114,7 @@ This is a collaboration, not a hand-the-keys-over build.
   - https://github.com/misode/mcmeta/tree/data-json/data/minecraft/recipe
 - Solver: ILP via `pulp`, solved with HiGHS (`highspy`) (see `journal/0003`).
 - Tracing: Langfuse Cloud, from v0.
-- Isolation: Docker containers for the agents, starting in the agent phase. The earlier phases run locally (see `journal/0005`).
+- Isolation: harness code (every episode, `validate`'s load check, `run_tests`) runs only in a Docker container holding just `harness/`, read-only, with no network (ADR-0022, image in `frozen/container/`, built on first use). The runner, sim, grader and model client run outside it and never import `harness/`. The Meta Agent itself isn't containerised: its file tools are confined to `harness/`. Docker is required on both machines; no Docker, no eval.
 - Decisions: ADRs live in `journal/`.
 - Logging: logging or structlog (later maybe) only, no raw debug prints
 

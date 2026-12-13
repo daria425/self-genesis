@@ -4,8 +4,8 @@
 eval time. If a world or solver change breaks a task, `validate` catches it and the fix is a
 hand swap (`SWAPS` in the pick script), not a new draw.
 
-`TaskSpec` is frozen data only; the runner turns it into `harness.agent.Task`, so nothing in
-`frozen/` depends on `harness/`.
+`TaskSpec` is frozen data only; the runner turns it into `frozen.runner.play.Task`, so nothing
+in `frozen/` depends on `harness/`.
 """
 
 import json

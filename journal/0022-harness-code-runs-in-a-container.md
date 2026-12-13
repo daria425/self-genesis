@@ -1,7 +1,7 @@
 # ADR-0022: Harness code runs in a container
 
 **Date**: 2026-12-12
-**Status**: proposed
+**Status**: accepted
 **Deciders**: Daria, Claude
 
 ## Context
@@ -74,3 +74,14 @@ The Meta Agent itself is not the exposure: it acts only through its file tools, 
 - **Protocol bugs** look like harness crashes. One real-wiring test runs the real bare harness in a real container against the fake client and compares the report with the in-process run.
 - **Image drift:** a dependency the Meta Agent's code needs and the image lacks fails as a crash with an import error. The image's package list is stated in the Meta Agent's prompt.
 - **Order:** this lands before the sol rerun (s40+), since sol is the arm most likely to probe the gaps it closes.
+
+## Implementation notes (2026-12-13)
+
+Built as decided, with these choices made while building:
+
+- **The runner never imports `harness/`.** Importing `harness.agent` ran the Meta Agent's module-level code in the runner's process, so the runner has its own `Task` and `Run` (`frozen/runner/play.py`) and reaches harness code only through a `Player`. The preflight's request params come from the container too (`entrypoint.py load`, the same call `validate`'s load check makes). Tests use an in-process player (`tests/inprocess.py`); evals have only `ContainerPlayer`.
+- **Everything the container says is the harness's.** A crash message with no harness line, a malformed message or an early exit is graded `crashed` (with "no harness line" where there is none), never as a runner crash: a harness could otherwise forge "runner crashed" and make an eval unscorable. An exception in the runner's own `act` or `chat` still propagates.
+- **The image is tagged with a hash of `frozen/container/`** (Dockerfile, requirements, entrypoint) and built by the runner when that tag is missing, instead of a fixed tag built by hand: a pushed change to the entrypoint can't run on a stale image on the box.
+- **Limits:** 512 MB (no swap), 1 CPU, 128 pids, 64 MB `/tmp`, 60 min per episode, non-root user, no capabilities. At most 32 containers at once per runner process (`MAX_CONTAINERS`): measured ~34 MB each with the harness imported, so a 30-task eval is ~1 GB, well inside the 4 GB box.
+- **The protocol uses private copies of stdin and stdout**; fd 1 points at stderr, so a harness that prints can't break it.
+- **Behaviour changes:** module-level state no longer carries between tasks of an eval (each task is a fresh process); a non-JSON value in a request is a harness crash at the harness line that sent it; `Run.turns` reaches the runner as plain dicts.

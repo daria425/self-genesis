@@ -3,6 +3,7 @@ import threading
 
 from frozen.llm.client import Completion
 from frozen.runner.eval import infra_ids, run_eval, summarize, world_hash
+from inprocess import InProcess
 from frozen.tasks.tasks import load
 
 
@@ -94,7 +95,7 @@ def test_infra_errors_are_played_once_more_and_the_second_result_counts(tmp_path
             return Completion(tool_calls=(done,), finish_reason="tool_calls")
 
     n = len(specs)
-    out = run_eval("train", client=Client(), out_dir=tmp_path, run_id="r")
+    out = run_eval("train", InProcess(), client=Client(), out_dir=tmp_path, run_id="r")
     assert sorted(out["rerun"]) == sorted(s.id for s in specs)
     assert out["summary"]["excluded"] == 0 and out["summary"]["statuses"] == {"done": n}
     assert json.loads((tmp_path / "r" / "train.json").read_text())["rerun"] == out["rerun"]

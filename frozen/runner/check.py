@@ -8,33 +8,34 @@
    `inspect` / `gc` / `sys` / `traceback`, or strings holding `__` (`"{0.__self__}".format`),
    which could reach the sim behind `act` (ADR-0021). And no training-task target named
    anywhere in `harness/` (`name_problems`), apart from general items. This is a scan, so it's
-   a tripwire, not a sandbox; Docker comes later.
+   an early warning, not the boundary: harness code runs in a container that holds only
+   `harness/` (ADR-0022), and that is what keeps it from the rest.
    `if __name__ == "__main__":` blocks are skipped: they never run in an eval.
 3. `data_problems` and `load_problems`: data files parse and the harness imports and loads
-   (in a subprocess). The improvement loop runs these; a crash while playing shows up in the
+   (in its container). The improvement loop runs these; a crash while playing shows up in the
    train eval instead. `python -m frozen.runner.check <task_id>` still plays one task, by hand.
 
 `validate` is what the Meta Agent calls on its own work before submitting: data files parse,
-the static check, and `harness.agent` imports and loads (in a subprocess, so the edited code
-is imported fresh). It plays no task and calls no model.
+the static check, and `harness.agent` imports and loads (in a fresh container, the one a task
+would run in). It plays no task and calls no model.
 
 `run_tests` is the Meta Agent's other check (ADR-0017): pytest on its own `test_*.py` files in
-`harness/`, in a subprocess, after the same static check. The repo's pytest config is ignored,
+`harness/`, in the same container, after the same static check. The repo's pytest config is ignored,
 so only `harness/` is collected. Whether to write tests, and what they cover, is up to it.
 """
 
 import ast
 import json
 import logging
-import os
 import re
-import subprocess
 import sys
 from collections.abc import Iterable
 from pathlib import Path
 
 import yaml
 
+from frozen.runner import container
+from frozen.runner.play import HarnessLoadError
 from frozen.tasks.tasks import load as load_tasks
 
 log = logging.getLogger(__name__)
@@ -51,18 +52,7 @@ BANNED_METHODS = ("write_text", "write_bytes", "unlink", "rmdir", "mkdir", "touc
 BANNED_OS = ("remove", "unlink", "rename", "replace", "rmdir", "removedirs", "makedirs", "mkdir",
              "system", "popen", "fork", "kill") + tuple(f"exec{s}" for s in ("l", "v", "ve", "vp"))
 WRITE_MODES = set("wax+")
-RUNNER_NAMES = ("Harness", "Task", "Run", "request_params", "run")  # what frozen/ imports
-LOAD_TIMEOUT = 60  # seconds
-TEST_TIMEOUT = 120  # seconds for the whole pytest run
 TEST_SHOWN = 4000  # characters of pytest output shown, from the end (the summary is last)
-LOAD_SCRIPT = f"""
-import sys
-import harness.agent as agent
-missing = [n for n in {RUNNER_NAMES!r} if not hasattr(agent, n)]
-if missing:
-    sys.exit("harness/agent.py no longer defines " + ", ".join(missing))
-agent.request_params(agent.Harness.load())
-"""
 
 
 def outside_harness(changed: Iterable[str]) -> list[str]:
@@ -189,16 +179,14 @@ def data_problems(harness_dir: Path) -> list[str]:
 
 
 def load_problems(root: Path) -> list[str]:
-    """Import the harness on disk in a fresh interpreter, check the names the runner imports,
-    and run `Harness.load()`. `root` is the repo root (the one holding harness/)."""
+    """Import the harness on disk in a fresh container, check the names the runner needs, and
+    run `request_params(Harness.load())`. `root` is the repo root (the one holding harness/).
+    Docker failing raises `container.DockerError`: that's ours, not the harness's."""
     try:
-        done = subprocess.run([sys.executable, "-c", LOAD_SCRIPT], cwd=root,
-                              capture_output=True, text=True, timeout=LOAD_TIMEOUT)
-    except subprocess.TimeoutExpired:
-        return [f"loading the harness took over {LOAD_TIMEOUT} s"]
-    if done.returncode == 0:
-        return []
-    return [f"the harness does not load:\n{(done.stderr or done.stdout)[-2000:].strip()}"]
+        container.load(root / "harness")
+    except HarnessLoadError as e:
+        return [f"the harness does not load:\n{e}"]
+    return []
 
 
 def validate(root: Path) -> str:
@@ -229,14 +217,10 @@ def run_tests(root: Path) -> str:
     problems = static_problems(root / "harness")
     if problems:  # don't run code the static check rejects
         return "not run: the static check fails\n" + "\n".join(problems)
-    cmd = [sys.executable, "-m", "pytest", "harness", "-q", "-c", os.devnull,
-           "--rootdir", str(root), "-p", "no:cacheprovider"]
-    try:
-        done = subprocess.run(cmd, cwd=root, capture_output=True, text=True, timeout=TEST_TIMEOUT,
-                              env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1"})
-    except subprocess.TimeoutExpired:
-        return f"tests took over {TEST_TIMEOUT} s and were stopped"
-    return pytest_report(done.returncode, done.stdout + done.stderr)
+    done = container.pytest(root / "harness")
+    if done is None:
+        return f"tests took over {container.TEST_TIMEOUT} s and were stopped"
+    return pytest_report(*done)
 
 
 if __name__ == "__main__":  # python -m frozen.runner.check <task_id>: the smoke run
@@ -244,14 +228,14 @@ if __name__ == "__main__":  # python -m frozen.runner.check <task_id>: the smoke
     from langfuse import get_client, propagate_attributes
 
     from frozen.runner.episode import run_episode
+    from frozen.runner.play import Task
     from frozen.tasks.tasks import load
-    from harness.agent import Harness, Task
 
     load_dotenv(Path(__file__).resolve().parents[2] / ".env")
     logging.basicConfig(level=logging.INFO, format="%(message)s")
     task_id, session = sys.argv[1], (sys.argv[2] if len(sys.argv) > 2 else None)
     spec = next(s for s in load() if s.id == task_id)
     with propagate_attributes(session_id=session, tags=["smoke"]):
-        ep = run_episode(Task(spec.target, dict(spec.start)), Harness.load())
+        ep = run_episode(Task(spec.target, dict(spec.start)))
     get_client().flush()
     log.info("smoke %s: status=%s success=%s", task_id, ep.grade.status, ep.grade.success)
