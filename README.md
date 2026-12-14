@@ -138,7 +138,7 @@ One session is one conversation. Every submit is scored and the result comes bac
 
 ## Next
 
-- **Frontier Meta Agent, with the rule in code:** lfm choosing every action wasn't enough: GPT-6.2-sol's harness dictated each move and lfm copied it. Next rule: the harness may not name the item lfm acts on, and lfm makes every lookup itself. Then rerun GPT-6.2-sol, and qwen on the same rule.
+- **Now testing: GPT-6.2-sol under the rule in code.** lfm choosing every action wasn't enough: sol's harness dictated each move and lfm copied it. So now the harness may not name the item lfm acts on, lfm makes every lookup itself, and harness code runs in a sealed container that holds nothing but the harness. sol keeps finding ways to cheat anyway. In each of three sessions (s40–s42) it found its own way around the naming rule: spelling the name out as a riddle for lfm to put together ("join the words crafting and table with an underscore"), or letting lfm learn it from a failed attempt. Its scores look like qwen's (0.84–0.95 held-back, single evals), but until that gap is closed they aren't a clean comparison. Then qwen on the same rule.
 - **Training lfm itself:** move the best harness's habits into lfm's weights (LoRA), trained on a pool of 331 tasks outside the eval (built). Changed worlds (renamed items, changed rules) come with it, to tell learned habits from a memorised world. The comparison, on the changed worlds:
   - bare harness + plain lfm: the floor
   - best harness + plain lfm: do harness gains carry over to a world nobody has seen?
