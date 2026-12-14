@@ -8,6 +8,8 @@ import pytest
 from frozen.llm.client import (
     MAX_BUDGET_WAITS,
     MAX_RETRIES,
+    PREFLIGHT_POLL,
+    PREFLIGHT_WAIT,
     OpenRouterChat,
     SelfHostedChat,
     UnsupportedParameters,
@@ -314,3 +316,49 @@ def test_self_hosted_still_rejects_a_different_served_model():
     script = Script(httpx.Response(200, json={**vllm_body(), "model": "other"}))
     client = SelfHostedChat("k", base_url="http://gpu/v1", transport=httpx.MockTransport(script))
     assert client(MESSAGES, model=LFM, provider="self").error_kind == "infra"
+
+
+# --- our own server: a pod outage is waited out, not fatal -------------------------------
+
+def self_hosted(script: Script, sleeps: list) -> SelfHostedChat:
+    return SelfHostedChat("k", base_url="http://gpu/v1", transport=httpx.MockTransport(script),
+                          sleep=sleeps.append)
+
+
+SERVED = httpx.Response(200, json={"data": [{"id": LFM}]})
+
+
+def test_self_hosted_preflight_waits_out_a_pod_outage():
+    """The 2026-12-14 outage: the RunPod proxy answered 404 for a while, then the pod was back."""
+    script = Script(httpx.Response(404, text="Not Found"), httpx.ConnectError("refused"),
+                    httpx.ReadTimeout("slow"), httpx.Response(502), SERVED)
+    sleeps = []
+    self_hosted(script, sleeps).check_supported({"model": LFM, "provider": "self"})
+    assert sleeps == [PREFLIGHT_POLL] * 4
+
+
+def test_self_hosted_preflight_gives_up_after_the_wait():
+    polls = int(PREFLIGHT_WAIT / PREFLIGHT_POLL)
+    script = Script(*[httpx.Response(404)] * (polls + 1))
+    sleeps = []
+    with pytest.raises(httpx.HTTPStatusError, match="404"):
+        self_hosted(script, sleeps).check_supported({"model": LFM, "provider": "self"})
+    assert sum(sleeps) == PREFLIGHT_WAIT and len(script.requests) == polls + 1
+
+
+def test_self_hosted_preflight_fails_at_once_on_a_bad_key():
+    sleeps = []
+    with pytest.raises(httpx.HTTPStatusError, match="401"):
+        self_hosted(Script(httpx.Response(401)), sleeps).check_supported(
+            {"model": LFM, "provider": "self"})
+    assert sleeps == []
+
+
+def test_self_hosted_call_retries_a_proxy_404_but_openrouter_does_not():
+    sleeps = []
+    script = Script(httpx.Response(404, text="Not Found"), httpx.Response(200, json=vllm_body()))
+    assert self_hosted(script, sleeps)(MESSAGES, model=LFM, provider="self").error is None
+    assert sleeps == [5.0]
+    once = Script(httpx.Response(404, text="Not Found"))
+    assert chat(once)(MESSAGES, model=MODEL, provider=PROVIDER).error_kind == "infra"
+    assert len(once.requests) == 1

@@ -24,7 +24,10 @@ Failures don't raise: the call returns a `Completion` with `error_kind` set, so 
 harness can map it to a run status without importing anything from `frozen/`.
 
 `SelfHostedChat` is the same client for our own vLLM server (ADR-0016): provider `self`, no
-OpenRouter routing, cost priced at Liquid's OpenRouter rates so it stays comparable.
+OpenRouter routing, cost priced at Liquid's OpenRouter rates so it stays comparable. On our
+own server a 404 is retried too (the RunPod proxy answers 404 while the pod is unreachable),
+and its preflight waits up to `PREFLIGHT_WAIT` for the server instead of failing at once, so
+a short pod outage doesn't end a session.
 """
 
 import logging
@@ -72,17 +75,19 @@ class UnsupportedParameters(Exception):
     """No endpoint of the model's pinned provider supports every parameter we would send."""
 
 
-def classify(outcome: int | BaseException,
-             body: str = "") -> Literal["retry", "wait", "timeout", "request", "infra"]:
+def classify(outcome: int | BaseException, body: str = "",
+             retry: frozenset[int] = RETRY_STATUSES,
+             ) -> Literal["retry", "wait", "timeout", "request", "infra"]:
     """What to do after a failed attempt: an HTTP status code (with its body) or the exception
-    raised. `wait` is for the in-flight spending budget, which has its own, longer allowance."""
+    raised. `wait` is for the in-flight spending budget, which has its own, longer allowance.
+    `retry` is the statuses worth another attempt."""
     if outcome == 402 and BUDGET_EXHAUSTED in body:
         return "wait"
     if isinstance(outcome, httpx.TimeoutException):
         return "timeout"  # checked first: httpx timeouts are also TransportErrors
     if isinstance(outcome, httpx.TransportError):
         return "retry"
-    if isinstance(outcome, int) and outcome in RETRY_STATUSES:
+    if isinstance(outcome, int) and outcome in retry:
         return "retry"
     if isinstance(outcome, int) and outcome in REQUEST_STATUSES:
         return "request"
@@ -181,6 +186,8 @@ class OpenRouterChat:
     """Callable chat client: `chat(messages, model=..., provider=..., temperature=..., ...)
     -> Completion`. `provider` is an OpenRouter provider slug, e.g. `liquid`."""
 
+    retry_statuses = RETRY_STATUSES
+
     def __init__(
         self,
         api_key: str | None = None,
@@ -258,14 +265,15 @@ class OpenRouterChat:
             try:
                 response = self._http.post("/chat/completions", json=body)
             except httpx.TransportError as e:
-                verdict, error, retry_after = classify(e), f"{type(e).__name__}: {e}", None
+                verdict, error, retry_after = (classify(e, retry=self.retry_statuses),
+                                               f"{type(e).__name__}: {e}", None)
             else:
                 if response.status_code == 200:
                     try:
                         return self._parse(response.json(), model, provider)
                     except ValueError as e:
                         return Completion(error=f"invalid JSON body: {e}", error_kind="infra")
-                verdict = classify(response.status_code, response.text)
+                verdict = classify(response.status_code, response.text, self.retry_statuses)
                 error = f"HTTP {response.status_code}: {response.text[:500]}"
                 retry_after = response.headers.get("retry-after")
 
@@ -293,6 +301,18 @@ class OpenRouterChat:
 # --- our own vLLM server (ADR-0016) ----------------------------------------------------
 
 SELF = "self"  # the provider name for our own server
+SELF_RETRY_STATUSES = RETRY_STATUSES | {404}  # the RunPod proxy's answer while the pod is unreachable
+PREFLIGHT_WAIT = 3600.0  # seconds the preflight waits for our server to come back before failing
+PREFLIGHT_POLL = 60.0  # seconds between preflight attempts while it's away
+
+
+def server_away(outcome: int | BaseException) -> bool:
+    """Whether a preflight failure means our server is unreachable for now (worth waiting for):
+    any connection error or timeout, a 404 from the proxy, or a 5xx. Anything else (401, a
+    bad key) won't fix itself. Pure."""
+    if isinstance(outcome, httpx.TransportError):
+        return True
+    return outcome == 404 or 500 <= outcome < 600
 # Liquid's endpoint on OpenRouter for liquid/lfm-3-1.7b, read 2026-12-09: replies are capped at
 # 8192 tokens (that cap is what makes cut-offs), and tokens cost $0.08 / $0.20 per million.
 LIQUID_MAX_TOKENS = 8192
@@ -321,15 +341,32 @@ class SelfHostedChat(OpenRouterChat):
     `TASK_RUNNER_KEY` from the environment. vLLM must serve the model under its OpenRouter id
     (`--served-model-name liquid/lfm-3-1.7b`), so the served-model check still holds."""
 
+    retry_statuses = SELF_RETRY_STATUSES
+
     def __init__(self, api_key: str | None = None, *, base_url: str | None = None, **kw: Any):
         super().__init__(api_key or os.environ["TASK_RUNNER_KEY"],
                          base_url=base_url or os.environ["TASK_RUNNER_URL"], **kw)
 
     def check_supported(self, params: Mapping[str, Any]) -> None:
         """Raise UnsupportedParameters unless the server serves `params["model"]`. vLLM takes
-        every parameter we send; whether it honours them is checked by the parity probe."""
-        response = self._http.get("/models")
-        response.raise_for_status()
+        every parameter we send; whether it honours them is checked by the parity probe.
+        While the server is away (`server_away`) it tries again every `PREFLIGHT_POLL` s, for
+        up to `PREFLIGHT_WAIT` s, then raises the last error."""
+        waited = 0.0
+        while True:
+            try:
+                response = self._http.get("/models")
+                response.raise_for_status()
+                break
+            except (httpx.TransportError, httpx.HTTPStatusError) as e:
+                outcome = e.response.status_code if isinstance(e, httpx.HTTPStatusError) else e
+                if not server_away(outcome) or waited >= PREFLIGHT_WAIT:
+                    raise
+                log.warning("preflight: server away (%s); waited %.0f of %.0f s, again in %.0f s",
+                            outcome if isinstance(outcome, int) else type(outcome).__name__,
+                            waited, PREFLIGHT_WAIT, PREFLIGHT_POLL)
+                self._sleep(PREFLIGHT_POLL)
+                waited += PREFLIGHT_POLL
         served = {m["id"] for m in response.json()["data"]}
         if params["model"] not in served:
             raise UnsupportedParameters(f"{params['model']} not served; server has {sorted(served)}")
