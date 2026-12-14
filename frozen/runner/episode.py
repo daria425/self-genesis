@@ -260,10 +260,11 @@ def harness_written(messages: list[Any], tools: Any, sources: Iterable[Source]
 
 
 def dictation(action: tuple, written: Mapping[str, str], exempt: frozenset[str]) -> str | None:
-    """Why an action is dictated (its argument and where the harness wrote it), or None. Pure."""
+    """Why an action is dictated (its argument and where the harness wrote it), or None. Numbers
+    are never ids (`craft 4` is the model misreading a count), so they're skipped. Pure."""
     for arg in action[1:]:
         for word in sorted(ids(str(arg)) - exempt):
-            if word in written:
+            if word in written and not word.isdigit():
                 return f'"{word}" appears in {written[word]}'
     return None
 

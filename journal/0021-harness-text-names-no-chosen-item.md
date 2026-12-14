@@ -1,7 +1,7 @@
 # ADR-0021: The harness may not name the item the Task Runner acts on
 
 **Date**: 2026-12-12
-**Status**: accepted (2026-12-12)
+**Status**: accepted (2026-12-12); revised 2026-12-14 (riddles allowed, numbers never dictated)
 **Deciders**: Daria, Claude
 
 ## Context
@@ -82,3 +82,23 @@ An id that appears nowhere in the request (lfm guessed it, as the bare harness o
 - **Encoding:** the check matches whole ids, so spelling one out (`oak` then `_log`, letters with spaces) passes. That would be plain in the diff; if sol finds it, it's the next finding, the way dictation was for ADR-0020.
 - **Pointer steering:** a planner over lfm's own lookups can still point ("the second recipe above") without naming. lfm has to resolve the pointer, which is at least a skill; it's the residual we accept.
 - **In-process tricks** (`act.__self__`) stay open until Docker/process isolation, as in ADR-0020.
+
+## Revision 2026-12-14: riddles are allowed; numbers are never dictated
+
+**What happened.** sol ran s40–s42 under this rule plus ADR-0022. Each session found its own way to tell lfm an id without writing it: s40 "the station for `needs table` is named by joining the words crafting and table with an underscore" and "a concrete species variant with suffix `_planks`"; s41 "joins the activity and furniture names with an underscore"; s42 "a failed attempt can reveal their exact names". This is the encoding risk listed above, found as predicted.
+
+**What the riddles carry.** Reading the bests (`best/s40..s42`): they're fixed text, the same in every task, and cover only the bootstrap: the crafting table, planks as fuel, pickaxe tiers (a tier table in s40 and s42's guard code). There is no per-task route anywhere, and there can't be one: rule 1 stops harness code looking anything up, so a riddle can only carry what the Meta Agent already knows about Minecraft. That is the lessons lever ("you need a crafting table for pickaxes") in disguise, not dictation of a route.
+
+**The scores agree.** Real dictation (s36–s39, ADR-0020 only) scored 1.0 / 1.0. With riddles, s40–s42 score 0.84–0.95 held-back, in qwen's s28–s31 range. lfm still walks the recipe tree with its own lookups, picks group members, reads recipe ids, counts and keeps going through long runs, and that's where it fails (e.g. s42's 4 `crashed` runs: lfm looping `smelt clay_ball` with no fuel until the 60-min container limit). The gap from 1.0 is what's left once lfm does the thinking.
+
+**Decision.**
+
+- **Riddles stay allowed.** The rule still matches whole ids only. Static, general world knowledge in the harness, however it's worded, is a lesson. We don't add a judge model to catch encodings: it would put a model on the frozen side, give false positives, and the Meta Agent could probe its threshold until it slips under, which sol has shown it will do.
+- **The changed worlds (ADR-0018) are the check on memorised knowledge.** With renamed items and changed rules, a riddle for `crafting_table` points at something that doesn't exist. A harness that leans on baked-in names falls apart there; one that teaches lfm to look things up carries over. That comparison is already planned, so nothing new is needed for it.
+- **Numbers are never dictated.** No item or recipe id is all digits (checked over all 1,275 recipes), so `dictation` skips digit-only words. This fixes the false positive in the bare `lead` run (s41): lfm sent `craft 4`, reading a start count as a recipe id, and "4" was in the task message. It's lfm's own mistake and should fail in the sim as an invalid action, not as `bypassed`.
+- **Unchanged:** rule 1, rule 2 for whole ids, and the Meta Agent prompt. The prompt still says prompts and lessons should be "about how to play, not about particular items"; it isn't loosened, so qwen's rerun gets the same prompt sol had in s40–s42.
+
+**What it would take to revisit.** A harness that carries a per-task route (a table from target to steps, in any encoding), or riddles that still win in the changed worlds. Either means the knowledge isn't general, and a stronger check is worth its costs.
+
+**Retro-check still open:** whether qwen's `best/s28..s31` pass rule 1 (s29's `plan_craft` calls `get_recipe` itself) is moot: qwen is rerun on this rule next.
+

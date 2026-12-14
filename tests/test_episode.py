@@ -461,6 +461,13 @@ def test_dictation_skips_the_tasks_own_items_and_names_the_first_dictated_argume
     assert dictation(("inventory",), written, frozenset()) is None
 
 
+def test_a_number_is_never_dictated_even_when_the_harness_wrote_it():
+    # s41: lfm sent `craft 4` (a start count read as a recipe id); "4" was in the task message
+    written = {"4": "message 1 (user)", "stick": "message 0 (system)"}
+    assert dictation(("craft", "4"), written, frozenset()) is None
+    assert dictation(("craft", "4", "stick"), written, frozenset()) == '"stick" appears in message 0 (system)'
+
+
 def test_the_harness_gets_plain_functions_with_no_sim_behind_their_fields(book):
     code = ("def run(task, act, client, harness):\n"
             "    client.sim.do('gather', 'oak_log')\n")  # a field of the client object until ADR-0021
