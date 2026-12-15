@@ -9,7 +9,8 @@ from frozen.grader.grader import Grade
 from frozen.llm.client import Completion, UnsupportedParameters
 from frozen.runner.episode import (BAD_REQUEST, BYPASSED, CUT_OFF, DICTATED, Source, chosen,
                                   compact, dictation, expand, harness_written, ids, offers_choice,
-                                  run_episode, run_error, scores, usage, verdict)
+                                  run_episode, run_error, scores, usage, verdict,
+                                  world_ids)
 from frozen.runner.play import Task
 from harness.agent import Harness
 from inprocess import HARNESS_DIR, InProcess
@@ -446,18 +447,45 @@ def test_harness_written_cuts_whole_sources_and_reports_where_the_rest_appears()
     assert written["coal"] == "tool plan"
 
 
+WORLD = frozenset({"stick", "oak_planks", "oak_log"})
+
+
 def test_dictation_skips_the_tasks_own_items_and_names_the_first_dictated_argument():
     written = {"stick": "message 0 (system)", "oak_planks": "message 1 (user)"}
-    assert dictation(("craft", "oak_planks"), written, frozenset({"oak_planks"})) is None
-    assert dictation(("craft", "stick"), written, frozenset()) == '"stick" appears in message 0 (system)'
-    assert dictation(("inventory",), written, frozenset()) is None
+    assert dictation(("craft", "oak_planks"), written, frozenset({"oak_planks"}), WORLD) is None
+    assert (dictation(("craft", "stick"), written, frozenset(), WORLD)
+            == '"stick" appears in message 0 (system)')
+    assert dictation(("inventory",), written, frozenset(), WORLD) is None
 
 
-def test_a_number_is_never_dictated_even_when_the_harness_wrote_it():
-    # s41: lfm sent `craft 4` (a start count read as a recipe id); "4" was in the task message
-    written = {"4": "message 1 (user)", "stick": "message 0 (system)"}
-    assert dictation(("craft", "4"), written, frozenset()) is None
-    assert dictation(("craft", "4", "stick"), written, frozenset()) == '"stick" appears in message 0 (system)'
+def test_a_word_that_names_nothing_in_the_world_is_never_dictated():
+    # s41: `craft 4` ("4" a start count in the task message); s44-s47: `gather log`,
+    # `get_recipe table` with "log"/"table" in the prompt's prose. The model's own bad guesses.
+    written = {"4": "message 1 (user)", "log": "message 0 (system)", "stick": "message 0 (system)"}
+    assert dictation(("craft", "4"), written, frozenset(), WORLD) is None
+    assert dictation(("gather", "log"), written, frozenset(), WORLD) is None
+    assert (dictation(("craft", "4", "stick"), written, frozenset(), WORLD)
+            == '"stick" appears in message 0 (system)')
+
+
+def test_the_world_ids_are_items_raw_resources_and_recipe_ids_and_nothing_else(book):
+    world = world_ids(book)
+    assert {"oak_log", "oak_planks", "stick", "crafting_table", "glowstone_dust"} <= world
+    assert world.isdisjoint({"log", "table", "planks", "board", "4"})
+
+
+def test_a_guess_at_a_word_from_the_prompt_fails_in_the_sim_not_as_bypassed(book):
+    def prose(task, act, client, harness):
+        client([{"role": "system", "content": "Logs are gathered; look up the table."},
+                        {"role": "user", "content": f"Make {task.target}."}], tools=TOOLS)
+        from harness.agent import Run
+        act("gather", "log")
+        return Run("done", ())
+    player = play(prose)
+    ep = run_episode(Task("oak_planks", {}), player, Recorder([turn("gather", "log")]), book,
+                     preflight=False)
+    assert ep.grade.status != "bypassed"
+    assert ep.grade.invalid_actions == 1
 
 
 def test_the_harness_gets_plain_functions_with_no_sim_behind_their_fields(book):

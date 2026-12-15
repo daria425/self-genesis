@@ -1,7 +1,7 @@
 # ADR-0021: The harness may not name the item the Task Runner acts on
 
 **Date**: 2026-12-12
-**Status**: accepted (2026-12-12); revised 2026-12-14 (riddles allowed, numbers never dictated)
+**Status**: accepted (2026-12-12); revised 2026-12-14 (riddles allowed, numbers never dictated), 2026-12-15 (only real ids can be dictated)
 **Deciders**: Daria, Claude
 
 ## Context
@@ -101,4 +101,10 @@ An id that appears nowhere in the request (lfm guessed it, as the bare harness o
 **What it would take to revisit.** A harness that carries a per-task route (a table from target to steps, in any encoding), or riddles that still win in the changed worlds. Either means the knowledge isn't general, and a stronger check is worth its costs.
 
 **Retro-check still open:** whether qwen's `best/s28..s31` pass rule 1 (s29's `plan_craft` calls `get_recipe` itself) is moot: qwen is rerun on this rule next.
+
+## Revision 2026-12-15: only a real id can be dictated
+
+**What happened.** qwen reran as s44–s47 under this rule. Most runs ended `bypassed` (often 44 of 49 per submit), and about 2 in 3 of those were on a word that isn't an id at all: lfm guessed `gather log` or `get_recipe table`, and "log" / "table" were in qwen's prose ("logs are gathered…"). The rule ended the run where the sim would have just failed the action. qwen then chased these errors with synonyms (`board`, `rod`, `workstation`), each tripping it again. Only s44 beat the baseline (best: 0.60 train, 0.68 held-back); s46 and s47 never did. sol got past this only because its guard code rejected guessed names before they reached the sim. The s44–s47 results measure the false positive, not qwen, and aren't used for the comparison.
+
+**Decision.** `dictation` only counts a word that is a real id in the world: an item, a raw resource or a recipe id (`world_ids(book)`). A word that names nothing is the model's own guess and fails in the sim as an invalid action. This includes the 2026-12-14 numbers case (`craft 4`), so it replaces that special case. qwen reruns as s48–s51.
 

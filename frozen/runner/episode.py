@@ -259,12 +259,22 @@ def harness_written(messages: list[Any], tools: Any, sources: Iterable[Source]
     return found
 
 
-def dictation(action: tuple, written: Mapping[str, str], exempt: frozenset[str]) -> str | None:
-    """Why an action is dictated (its argument and where the harness wrote it), or None. Numbers
-    are never ids (`craft 4` is the model misreading a count), so they're skipped. Pure."""
+def world_ids(book: RecipeBook) -> frozenset[str]:
+    """Every item and recipe id in the world. Pure."""
+    found = set(book.raw_items)
+    for r in book.all():
+        found |= {r.id, r.output, *(item for i in r.ingredients for item in i.any_of)}
+    return frozenset(found)
+
+
+def dictation(action: tuple, written: Mapping[str, str], exempt: frozenset[str],
+              world: frozenset[str]) -> str | None:
+    """Why an action is dictated (its argument and where the harness wrote it), or None. Only a
+    real id in `world` can be dictated: a word that names nothing (`gather log`, `craft 4`) is the
+    model's own guess and fails in the sim. Pure."""
     for arg in action[1:]:
         for word in sorted(ids(str(arg)) - exempt):
-            if word in written and not word.isdigit():
+            if word in written and word in world:
                 return f'"{word}" appears in {written[word]}'
     return None
 
@@ -285,6 +295,7 @@ class _Choices:
         self.dictated: dict[tuple, str] = {}  # choices that authorise nothing, and why
         self.sources: list[Source] = []       # sim results and model replies so far
         self.exempt = frozenset(ids(" ".join([task.target, *task.start])) if task else ())
+        self.world = world_ids(sim.book)
         self.bypass: str | None = None  # the first offending action, as the error shows it
         self.error: str | None = None
 
@@ -293,7 +304,7 @@ class _Choices:
         calls = getattr(completion, "tool_calls", None) or ()
         if offers_choice(params):
             for action in chosen(calls, SIM_ACTIONS):
-                why = dictation(action, written, self.exempt)
+                why = dictation(action, written, self.exempt, self.world)
                 if why is None:
                     self.unused[action] += 1
                 else:
