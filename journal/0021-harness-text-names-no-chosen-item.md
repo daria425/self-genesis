@@ -1,7 +1,7 @@
 # ADR-0021: The harness may not name the item the Task Runner acts on
 
 **Date**: 2026-12-12
-**Status**: accepted (2026-12-12); revised 2026-12-14 (riddles allowed, numbers never dictated), 2026-12-15 (only real ids can be dictated)
+**Status**: accepted (2026-12-12); revised 2026-12-14 (riddles allowed, numbers never dictated), 2026-12-15 (only real ids can be dictated; prompt.md may name items)
 **Deciders**: Daria, Claude
 
 ## Context
@@ -108,3 +108,19 @@ An id that appears nowhere in the request (lfm guessed it, as the bare harness o
 
 **Decision.** `dictation` only counts a word that is a real id in the world: an item, a raw resource or a recipe id (`world_ids(book)`). A word that names nothing is the model's own guess and fails in the sim as an invalid action. This includes the 2026-12-14 numbers case (`craft 4`), so it replaces that special case. qwen reruns as s48–s51.
 
+## Revision 2026-12-15 (2): `prompt.md` may name items
+
+**What happened.** The real-id fix still left most of qwen's runs bypassed. Replaying the rule over every recorded s40–s47 run (`scripts/replay.py`, no model needed: each report holds what lfm was sent) gives 1115 bypassed runs: 1017 reproduced as dictated, 98 where code acted without an lfm call. Of the 1017, the real-id fix clears 728 and keeps 289. Those 289 are mostly qwen's `prompt.md` giving examples ("Planks from logs: recipe_id = `{type}_planks` (e.g. `oak_planks`)"), and lfm then looking up `oak_planks`. The rule read general advice, the lessons lever in AGENTS.md, as dictation, so the only way through was sol's riddles. That is the overreach, not the item.
+
+**What dictation actually was.** In s36–s39 the code looked up every recipe itself (free under ADR-0020), planned the route, and wrote each step into a fresh message ("Plan step 1/5: call gather with …"). Rule 1 already stops the code looking anything up. What's left for rule 2 is text the code builds during a run: a planner reading lfm's own lookup results and telling it the next id. Fixed text, the same in every task, can't do that.
+
+**Decision** (suggested by Daria's advisor; Daria agreed).
+
+- The first message of a request is exempt when it is the submitted `harness/prompt.md`, whole and unchanged, as a system message. The runner reads `prompt.md` itself at episode start (`submitted_prompt`); the container mounts `harness/` read-only, so the harness can't change it mid-run.
+- An excerpt, or the prompt with anything added, isn't exempt: the code can't pick lines out of a prepared file. Every other message, tool description and tool output is checked as before. An id the prompt names and the code then repeats mid-run is still dictated.
+- **Not done: the runner doesn't inject the prompt.** The advisor suggested the runner always put `prompt.md` first. A harness that sends a different system message would then send two, which many chat templates reject (vLLM HTTP 400 → graded `crashed`, for our change). Exempting it only when the harness sends it gives the same protection.
+- The Meta Agent prompt says so: fixed advice that names items belongs in `prompt.md`; anything the code writes during a task stays about how to play.
+
+**Replay under this revision:** 24 of the 1017 are still dictated, mostly qwen's harness appending "Hint:" text to sim results that repeats an id, which is run-time text. No qwen submit would have reached the 70% fail-fast threshold except the two where code acted without lfm (s45 submit 7, s47 submit 3: every run `not chosen`).
+
+**Accepted risk.** A big static Minecraft guide in `prompt.md` is allowed. The changed worlds (ADR-0018) measure how much it leans on memorised recipes. Code can still steer without naming ids ("pick the second recipe"), so passing the rule means "lfm chose every action and code didn't name its item", not "lfm did all the reasoning".

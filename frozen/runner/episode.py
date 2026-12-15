@@ -93,8 +93,9 @@ SIM_ACTIONS = WORLD_ACTIONS | {"get_recipe", "inventory"}
 # the harness wrote its argument follow.
 DICTATED = "sim action dictated by the harness"
 DICTATION_RULE = ("the harness may not write the item or recipe id the model acts on; it may "
-                  "reach the model only through sim results, the model's own replies, the task, "
-                  "or the bare prompt and tools")
+                  "reach the model only through harness/prompt.md sent whole as the first system "
+                  "message, sim results, the model's own replies, the task, or the bare prompt "
+                  "and tools")
 
 BARE = Path(__file__).resolve().parent / "bare"  # frozen copy of the v0 harness's prompt and tools
 BARE_LINES = frozenset(line for line in (BARE / "prompt.md").read_text().splitlines() if line.strip())
@@ -259,6 +260,18 @@ def harness_written(messages: list[Any], tools: Any, sources: Iterable[Source]
     return found
 
 
+def outside_prompt(messages: list[Any], prompt: str | None) -> list[Any]:
+    """The messages with the first one's text blanked when it is the submitted
+    `harness/prompt.md` sent whole as a system message (ADR-0021 revision 2026-12-15: fixed advice
+    may name items; text built during a run may not). An excerpt or a prompt with anything added
+    isn't exempt. Kept in place, so errors still number messages as they were sent. Pure."""
+    first = messages[0] if messages else None
+    if (prompt and isinstance(first, Mapping) and first.get("role") == "system"
+            and first.get("content") == prompt):
+        return [{"role": "system"}, *messages[1:]]
+    return messages
+
+
 def world_ids(book: RecipeBook) -> frozenset[str]:
     """Every item and recipe id in the world. Pure."""
     found = set(book.raw_items)
@@ -289,8 +302,9 @@ class _Choices:
     """The sim actions the model has chosen and the harness hasn't used yet (ADR-0020, ADR-0021),
     and the texts the harness may pass on to the model."""
 
-    def __init__(self, sim: Sim, task: Task | None = None):
+    def __init__(self, sim: Sim, task: Task | None = None, prompt: str | None = None):
         self.sim = sim
+        self.prompt = prompt  # harness/prompt.md as submitted, read by the runner
         self.unused: Counter[tuple] = Counter()
         self.dictated: dict[tuple, str] = {}  # choices that authorise nothing, and why
         self.sources: list[Source] = []       # sim results and model replies so far
@@ -300,7 +314,8 @@ class _Choices:
         self.error: str | None = None
 
     def offer(self, messages: list[Any], params: Mapping[str, Any], completion: Any) -> None:
-        written = harness_written(messages, params.get("tools"), self.sources)
+        written = harness_written(outside_prompt(messages, self.prompt), params.get("tools"),
+                                  self.sources)
         calls = getattr(completion, "tool_calls", None) or ()
         if offers_choice(params):
             for action in chosen(calls, SIM_ACTIONS):
@@ -453,6 +468,16 @@ def scores(g: Grade) -> list[dict[str, Any]]:
     return out
 
 
+def submitted_prompt(player: Any) -> str | None:
+    """`harness/prompt.md` of the harness a player plays, read here, outside the harness's
+    reach (its container mounts harness/ read-only, so it can't change it mid-run)."""
+    root = getattr(player, "harness_dir", None)
+    if root is None:
+        return getattr(player, "prompt", None)
+    path = Path(root) / "prompt.md"
+    return path.read_text() if path.is_file() else None
+
+
 def run_episode(
     task: Task,
     player: Player | None = None,
@@ -483,7 +508,7 @@ def run_episode(
                                "model": model, "provider": provider},
     ) as span:
         sim = Sim(book, task.start)
-        choices = _Choices(sim, task)
+        choices = _Choices(sim, task, submitted_prompt(player))
         watched = _Watched(client, sim, model, provider, choices)
         crashed = False
         # Plain functions, not the objects: their fields (`sim`, `choices`) would let a player

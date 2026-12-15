@@ -24,6 +24,11 @@ class InProcess:
         self.run = run  # None: the real harness's `run`, looked up when playing
         self.harness = harness or agent.Harness.load()
 
+    @property
+    def prompt(self) -> str:
+        """What the runner exempts as the submitted prompt.md (a container player's file)."""
+        return self.harness.prompt
+
     def params(self) -> dict[str, Any]:
         return agent.request_params(self.harness)
 

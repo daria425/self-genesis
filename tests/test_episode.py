@@ -488,6 +488,54 @@ def test_a_guess_at_a_word_from_the_prompt_fails_in_the_sim_not_as_bypassed(book
     assert ep.grade.invalid_actions == 1
 
 
+GUIDE = Harness(prompt="Planks come from logs, e.g. oak_planks. Look up the table first.",
+                tools=TOOLS, config={})
+
+
+def play_guided(book, later, reply):
+    def run(task, act, client, harness):
+        completion = client([{"role": "system", "content": harness.prompt},
+                             {"role": "user", "content": f"Make {task.target}."}, *later],
+                            tools=TOOLS)
+        fn = completion.tool_calls[0]["function"]
+        act(fn["name"], *json.loads(fn["arguments"]).values())
+        from harness.agent import Run
+        return Run("done", ())
+    return run_episode(Task("stick", {}), InProcess(run, GUIDE), Recorder([reply]), book,
+                       preflight=False)
+
+
+def test_an_id_named_in_the_submitted_prompt_may_be_acted_on(book):
+    """s44: qwen's prompt.md said "e.g. oak_planks"; lfm's own lookup of it isn't dictated."""
+    ep = play_guided(book, [], ("get_recipe", {"item": "oak_planks"}))
+    assert ep.grade.status != "bypassed" and ep.report["log"][0]["args"] == ["oak_planks"]
+
+
+def test_naming_it_again_during_the_run_is_still_dictated(book):
+    """Same prompt, but code adds "next, look up oak_planks" mid-run: s37's dictation."""
+    later = [{"role": "user", "content": "Next, look up oak_planks."}]
+    ep = play_guided(book, later, ("get_recipe", {"item": "oak_planks"}))
+    assert ep.grade.status == "bypassed"
+    assert '"oak_planks" appears in message 2 (user)' in ep.grade.error
+
+
+def test_an_excerpt_or_an_edited_prompt_is_not_exempt(book):
+    def run(task, act, client, harness):
+        completion = client([{"role": "system", "content": harness.prompt + " Now: oak_planks."}],
+                            tools=TOOLS)
+        fn = completion.tool_calls[0]["function"]
+        act(fn["name"], *json.loads(fn["arguments"]).values())
+    ep = run_episode(Task("stick", {}), InProcess(run, GUIDE),
+                     Recorder([("get_recipe", {"item": "oak_planks"})]), book, preflight=False)
+    assert ep.grade.status == "bypassed"
+
+
+def test_a_guess_at_a_word_from_the_prompt_is_an_invalid_action_and_the_run_goes_on(book):
+    """The prompt mentions logs and a table; lfm guesses `gather log`: the sim refuses it."""
+    ep = play_guided(book, [], ("gather", {"resource": "log"}))
+    assert ep.grade.status != "bypassed" and ep.grade.invalid_actions == 1
+
+
 def test_the_harness_gets_plain_functions_with_no_sim_behind_their_fields(book):
     code = ("def run(task, act, client, harness):\n"
             "    client.sim.do('gather', 'oak_log')\n")  # a field of the client object until ADR-0021

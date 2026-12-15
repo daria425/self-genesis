@@ -59,12 +59,13 @@ You can give the Task Runner new tools written in Python, such as `batches(neede
 **The model must choose every sim action.** Each `get_recipe`, `inventory`, `gather`, `craft` or `smelt` that the harness sends through `act` must match, exactly (same name and arguments), a tool call the model returned and the harness hasn't used yet. The request must have offered `gather`, `craft` and `smelt` and not forced one with `tool_choice`. Your code can't look things up or play the game in the model's place, or change what the model chose.
 
 **The harness may not tell the model which item to act on.** If an item or recipe id the model acts on appears anywhere in text your harness wrote for that request (system or user messages, tool descriptions, your own tools' output, recipes rewritten in your own words), the action doesn't count. An id may reach the model only through:
+- `prompt.md` itself, sent whole and unchanged as the first message of the request, as a system message (an excerpt, or the prompt with anything added, doesn't count)
 - sim results, passed on whole and unchanged
 - the model's own earlier replies, passed on whole and unchanged (unless your text put the id there first)
 - the task's target and starting items
 - the original bare prompt and tool definitions (whole lines and whole tools)
 
-So prompts, lessons and examples should be about how to play, not about particular items. You can still choose which results to show, add checks, critics, retries and re-asks, and point without naming ("craft using the first recipe in the last result").
+So fixed advice that names items (lessons, examples) belongs in `prompt.md`. Anything your code writes while a task runs (hints, plans, extra messages, your tools' output) should be about how to play, not about particular items. You can still choose which results to show, add checks, critics, retries and re-asks, and point without naming ("craft using the first recipe in the last result").
 
 An action that breaks either rule isn't run, and the run fails with status `bypassed`. The error names the action and, for the second rule, the id and where your harness wrote it.
 
