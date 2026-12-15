@@ -34,12 +34,13 @@ The grader is code-based. It reads the **final inventory**, never the agent's te
 
 ## What the agent can change
 
-After each round, the agent receives the evaluation data and decides which parts of its harness to change to improve results. Possible levers:
+After each round, the agent receives the evaluation data and decides which parts of its harness to change to improve results.
 
-- **Self-written tools:** e.g. `recipe_tree(item)` for full dependency expansion, `raw_cost(item, qty)` for total raw materials, `dry_run(plan)` to validate a plan before spending resources. Example: the agent notices it keeps doing recursive lookups by hand and proposes a tool for it.
-- **Planner code:** instead of reasoning step by step, the agent writes and refines a planning function (e.g. topological sort with memoization and quantity rounding), which the sim grades.
-- **Skill library (Voyager-style):** verified sub-plans such as "make iron pickaxe" are stored and reused as macros. What gets stored and how it is matched are both tunable.
-- **Lessons memory:** failures become rules (e.g. "yields round up, so craft 2 batches for 5 sticks"). Each rule goes through a regression check so it doesn't hurt tasks that already passed.
+**lfm must do the playing** (ADR-0020, ADR-0021, ADR-0022; enforced by the frozen runner, a break ends the run `bypassed`): every sim call, lookups included, must be a tool call lfm chose; harness code can't look anything up or act itself; and text the code writes during a task may not name the item lfm acts on. Fixed advice in `prompt.md`, sent whole, may name items. Harness code runs in a sealed container. The levers below work within that:
+
+- **Self-written tools:** helpers that work on what lfm has already seen, e.g. `batches(needed, per_craft)` (how many times to run a recipe), or a check of lfm's chosen action before it is spent. A tool that touches the sim or names items for lfm breaks the rule.
+- **Planner code:** a planning function over the recipes lfm looked up (e.g. a checklist of what's still missing), which points without naming ("the first recipe in the last result"). Code that plans and dictates each move (s36–s39) breaks the rule.
+- **Lessons memory:** failures become rules (e.g. "yields round up, so craft 2 batches for 5 sticks"), kept in `prompt.md` if they name items. Each rule goes through a regression check so it doesn't hurt tasks that already passed.
 - **Context formatting:** compact recipe table vs. raw JSON, tree vs. flat list. Data is always stored in one format; the harness decides how to present it to the LLM.
 - **Control flow:** plan-then-execute vs. ReAct, a critic pass before acting, replan-on-failure with a retry budget.
 
@@ -57,10 +58,8 @@ Use these two names everywhere (code, docs, ADRs), not "task agent" or "meta-age
 ```
 harness/          ← Meta Agent CAN edit (this is "the agent")
   prompt.md
-  tools.py        # recipe_tree, raw_cost, dry_run, ...
+  tools.py        # helpers over what lfm has seen, e.g. batches(needed, per_craft)
   planner.py
-  skills/         # saved macros
-  lessons.md
   config.yaml     # model choice, retry budget, control flow
 
 frozen/           ← read-only, lives outside the sandbox

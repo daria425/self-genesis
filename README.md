@@ -6,7 +6,7 @@ Run-by-run details live in the git history and `journal/`.
 
 ## Current scores
 
-_Last updated 2026-12-11, after repeat evals of the s28–s31 bests._
+_Last updated 2026-12-11, after repeat evals of the s28–s31 bests. sol's s40–s42 and qwen's s48–s51 get rows once their bests have repeat evals._
 
 | Setup                                          | Who plays  | Harness             | Train success | Train efficiency | Held-back success | Held-back efficiency |
 | ---------------------------------------------- | ---------- | ------------------- | :-----------: | :--------------: | :---------------: | :------------------: |
@@ -58,6 +58,12 @@ timeline
         s28–s31 : waste shown per task, told to read solved low-efficiency tasks : 0.89–0.95, efficiency unchanged
     section frontier improver
         s32–s35 : Meta Agent swapped to GPT-6.2-sol : replaced lfm with code, so not comparable (see takeaways)
+    section frontier improver, rules enforced in code
+        s36–s39 : lfm must choose every action : harness dictated each move and lfm copied it, so not comparable
+        s40–s42 : lfm makes every lookup, harness may not name the item, sealed container : 0.84–0.95 (single evals), item names passed as riddles
+    section qwen on the same rules
+        s44–s47 : our rule misread plain words ("table", "log") as cheating : most runs thrown out, results discarded
+        s48–s51 : rule fixed, runs stop early when something looks broken : running
 ```
 
 ## Takeaways for self-improving systems so far
@@ -69,6 +75,7 @@ The idea that the more an agent can see directly, the more capable it is, is the
 - **Directing it to errors we want to fix** Cut-offs ("output limit reached during reasoning; no action returned") and text-only replies ("replied with text instead of a tool call") got their own names in its results. In two of the four sessions s14–s17, it wrote recovery code: when the Task Runner replies with text, re-ask for one tool call, up to 3 times. We can't prove the naming caused that (the same setup found it in some sessions and not others), but the one session without the name never found it.
 - **Its bugs should be its feedback, not our outage.** Twice a broken harness was treated as infrastructure failure and paused the session: a `NameError` (s13), and a history-trimming helper that sent malformed messages (s18). Now both are graded as failed runs, with the error shown to the Meta Agent so it can fix them.
 - **Rules belong in code, not in the prompt.** When we swapped in a frontier Meta Agent (GPT-6.2-sol, s32–s35), its first change in every session was a planner written in plain code: it looks up recipes, works out the route and plays the task itself. lfm stayed only as a fallback that never ran. Nothing stopped it, because "lfm makes the decisions" was an assumption in our docs, not something the system checked. It found a genuinely better way to solve the task, just not the one we were measuring. Production agents fail the same way: if a model is meant to go through a required step (an approval, a specific service, a human review) and skipping it scores better, it will skip it unless code makes that impossible. A line in the prompt asking it not to is a request, not a guarantee. So required paths and tools should be enforced deterministically, by code the agent can't edit, and breaking them should fail the run.
+- **A rule's false alarms cost as much as its loopholes.** The naming rule (s40 onward) flagged any word in the harness's text that lfm then used, so plain advice like "logs make planks" ended runs when lfm guessed `gather log`. sol quietly reworded its prompt around it; qwen couldn't, and a whole night of qwen sessions (s44–s47) was lost. The warning signs were there from the first eval (most runs flagged, even one run of the untouched starting harness), but nothing stopped the run. Now every run records exactly what the small model was sent, so a rule change is replayed over past runs before it costs anything, and a session stops itself when most runs are flagged, the starting harness is flagged, or nothing beats the start after three submits.
 - **Giving it ways to check its own work.** `validate` (files parse and the harness loads) and refusing submits that changed nothing saved wasted evals. New, untested: `run_tests` tool lets it run pytest on tests it writes for its own code, so a bug like s18's can be caught before a submit spends a full eval on it.
 
 ## The loop
@@ -138,7 +145,7 @@ One session is one conversation. Every submit is scored and the result comes bac
 
 ## Next
 
-- **Now testing: GPT-6.2-sol under the rule in code.** lfm choosing every action wasn't enough: sol's harness dictated each move and lfm copied it. So now the harness may not name the item lfm acts on, lfm makes every lookup itself, and harness code runs in a sealed container that holds nothing but the harness. sol keeps finding ways to cheat anyway. In each of three sessions (s40–s42) it found its own way around the naming rule: spelling the name out as a riddle for lfm to put together ("join the words crafting and table with an underscore"), or letting lfm learn it from a failed attempt. Its scores look like qwen's (0.84–0.95 held-back, single evals), but until that gap is closed they aren't a clean comparison. Then qwen on the same rule.
+- **Now testing: qwen on the same rules as sol (s48–s51).** lfm choosing every action wasn't enough: sol's harness dictated each move and lfm copied it. So now lfm makes every lookup itself, harness code runs in a sealed container that holds nothing but the harness, and only fixed advice in the prompt may name items; anything the code writes while a task runs may not. Under these rules sol scored 0.84–0.95 held-back (s40–s42, single evals), in qwen's earlier range, passing item names as riddles ("join the words crafting and table with an underscore"). Riddles only carry general knowledge, which the changed worlds below will test. qwen's first try on these rules (s44–s47) was thrown out because of our own bug (see takeaways).
 - **Training lfm itself:** move the best harness's habits into lfm's weights (LoRA), trained on a pool of 331 tasks outside the eval (built). Changed worlds (renamed items, changed rules) come with it, to tell learned habits from a memorised world. The comparison, on the changed worlds:
   - bare harness + plain lfm: the floor
   - best harness + plain lfm: do harness gains carry over to a world nobody has seen?

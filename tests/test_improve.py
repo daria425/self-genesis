@@ -58,7 +58,8 @@ class Evals:
         text = (root / "harness/prompt.md").read_text()
         train, gate, *results = self.scores.get(text, (summary(), summary()))
         report = {"run_id": run_id, "bucket": bucket, "model": "m", "summary":
-                  train if bucket == "train" else gate, "results": results[0] if results else []}
+                  train if bucket == "train" else gate,
+                  "results": results[min(len(results) - 1, bucket != "train")] if results else []}
         if self.runs:
             (self.runs / run_id).mkdir(parents=True, exist_ok=True)
             (self.runs / run_id / f"{bucket}.json").write_text(json.dumps(report))
@@ -432,12 +433,12 @@ def bypassed_eval(n, tasks, why="sim action dictated by the harness: get_recipe 
 
 def test_a_mostly_bypassed_submit_pauses_the_session_and_names_the_reason(repo, book):
     """s44 submit 1: 44 of 49 runs bypassed on `table`/`log`, a rule false positive."""
-    (train, results), (gate, _) = bypassed_eval(25, 30), bypassed_eval(19, 19)
-    evals = Evals({"v1": (train, gate, results)})
+    (train, results), (gate, gate_results) = bypassed_eval(25, 30), bypassed_eval(19, 19)
+    evals = Evals({"v1": (train, gate, results, gate_results)})
     out = session(repo, evals, Meta({"prompt.md": "v1"}), book)
     assert out["meta_status"] == "paused" and out["resumable"] and out["submits"] == 0
     assert out["meta_error"].startswith("44 of 49 runs bypassed")
-    assert 'get_recipe table; "table" appears in message 0 (system) ×' in out["meta_error"]
+    assert 'get_recipe table; "table" appears in message 0 (system) ×44' in out["meta_error"]
 
 
 def test_bypass_problem_counts_train_and_gate_together():
@@ -445,6 +446,14 @@ def test_bypass_problem_counts_train_and_gate_together():
     reports = [{"summary": s, "results": r} for s, r in (bypassed_eval(22, 30), bypassed_eval(14, 19))]
     assert bypass_problem(reports).startswith("36 of 49")
     assert bypass_problem([{"summary": bypassed_eval(21, 30)[0], "results": []}]) is None  # exactly 70%
+
+
+def test_the_meta_agents_own_not_chosen_bypasses_go_back_to_it_and_dont_pause():
+    """s48, s50: qwen's code called get_recipe itself; every run "not chosen". Its mistake to fix."""
+    why = "sim action not chosen by the Task Runner: get_recipe glowstone"
+    reports = [{"summary": s, "results": r}
+               for s, r in (bypassed_eval(30, 30, why), bypassed_eval(19, 19, why))]
+    assert bypass_problem(reports) is None
 
 
 def test_a_baseline_with_a_bypassed_run_stops_the_session_before_the_meta_agent(repo, book):

@@ -31,8 +31,9 @@ told: no verdict, nothing from the gate).
   saved after every turn; when a submit runs out of turns, the files go back to the last submit.
 - Fail fast (2026-12-15, after s44–s47 lost a night to a rule false positive): a baseline with
   any `bypassed` or `crashed` run is unusable (the bare harness never does either, so it's our
-  bug); a submit whose train and gate runs are together more than `MAX_BYPASSED` bypassed pauses
-  the session with the commonest bypass reasons; and a session whose first `PROGRESS_SUBMITS`
+  bug); a submit whose train and gate runs are together more than `MAX_BYPASSED` bypassed as
+  dictated pauses the session with the commonest reasons ("not chosen" bypasses are the Meta
+  Agent's own mistake and go back to it); and a session whose first `PROGRESS_SUBMITS`
   counted submits never beat the baseline's train success by `MIN_GAIN` stops.
 """
 
@@ -53,7 +54,7 @@ from frozen.data.recipes import RecipeBook
 from frozen.runner.check import (data_problems, load_problems, outside_harness, run_tests,
                                   static_problems, validate)
 from frozen.runner.digest import read_task, render, task_lines
-from frozen.runner.episode import TASK_RUNNER_MODEL, TASK_RUNNER_PROVIDER
+from frozen.runner.episode import DICTATED, TASK_RUNNER_MODEL, TASK_RUNNER_PROVIDER
 from frozen.runner.eval import ROOT, RUNS, harness_hash, world_hash
 from frozen.runner.gate import decide_best
 
@@ -284,17 +285,21 @@ def baseline_problem(report: Mapping[str, Any]) -> str | None:
 def bypass_problem(reports: Sequence[Mapping[str, Any]],
                    max_bypassed: float = MAX_BYPASSED) -> str | None:
     """Why a submit should pause the session, or None: more than `max_bypassed` of its runs
-    (train and gate together) ended `bypassed`. Names the commonest reasons, so a rule false
-    positive shows at a glance. Pure."""
+    (train and gate together) ended `bypassed` as dictated (ADR-0021 rule 2), the rule that has
+    had false positives (s41, s44-s47). A "not chosen" bypass (harness code acting or looking up
+    without lfm) is the Meta Agent's own mistake and goes back to it as feedback (s48 and s50
+    were paused on it). Names the commonest reasons, so a false positive shows at a glance. Pure."""
     total = sum(r["summary"]["tasks"] for r in reports)
-    n = sum(r["summary"]["statuses"].get("bypassed", 0) for r in reports)
-    if not total or n / total <= max_bypassed:
+    errors = [str(res["report"]["grade"].get("error")) for r in reports
+              for res in r.get("results", ())
+              if (res.get("report") or {}).get("grade", {}).get("status") == "bypassed"]
+    dictated = [e for e in errors if e.startswith(DICTATED)]
+    if not total or len(dictated) / total <= max_bypassed:
         return None
-    why = Counter("; ".join(str(res["report"]["grade"].get("error")).split("; ")[:2])
-                  for r in reports for res in r.get("results", ())
-                  if (res.get("report") or {}).get("grade", {}).get("status") == "bypassed")
+    why = Counter("; ".join(e.split("; ")[:2]) for e in dictated)
     common = "; ".join(f"{k} ×{v}" for k, v in why.most_common(3))
-    return f"{n} of {total} runs bypassed (over {max_bypassed:.0%}): {common}"
+    return (f"{len(dictated)} of {total} runs bypassed as dictated (over {max_bypassed:.0%}): "
+            f"{common}")
 
 
 def no_progress(baseline: Mapping[str, Any], submits: Sequence[Mapping[str, Any]],
