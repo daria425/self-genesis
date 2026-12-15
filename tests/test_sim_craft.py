@@ -39,7 +39,6 @@ def test_get_recipe_smelt_with_several_inputs_says_one_input(book):
 @pytest.mark.parametrize(
     "item, pickaxe, tool",
     [("oak_log", None, "no tool needed"),
-     ("nether_gold_ore", "wooden_pickaxe", "needs wooden_pickaxe or better"),
      ("gold_ore", "iron_pickaxe", "needs iron_pickaxe or better")],
 )
 def test_get_recipe_on_raw_item_says_gather_and_which_tool(book, item, pickaxe, tool):

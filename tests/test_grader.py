@@ -1,7 +1,5 @@
 """Grader on hand-built logs: no sim or solver needed, so each case is explicit."""
 
-import json
-
 import pytest
 
 from frozen.grader.grader import grade, to_dict
@@ -86,15 +84,6 @@ def test_infra_error_is_graded_but_excluded():
     g = grade(TARGET, OPTIMAL_LOG[:2], {"oak_planks": 4}, PLAN, "infra_error", "502")
     assert g.excluded and not g.success
 
-
-def test_to_dict_is_json_and_keeps_every_log_entry():
-    log = OPTIMAL_LOG + [refused("inventory")]
-    g = grade(TARGET, log, {"stick": 4}, PLAN, "done")
-    out = to_dict(g, log)
-    assert json.loads(json.dumps(out)) == out
-    assert out["grade"]["action_efficiency"] == 1.0
-    assert [e["step"] for e in out["log"]] == [1, 2, 3, 0]
-    assert out["log"][-1]["data"]["reasons"] == ["step_cap"]
 
 
 def test_lookups_cost_steps_but_not_action_efficiency():

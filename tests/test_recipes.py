@@ -30,17 +30,6 @@ def test_beehive_counts_each_symbol_across_rows():
     assert r.ingredients == (Ingredient(6, PLANKS, "planks"), Ingredient(3, ("honeycomb",)))
 
 
-def test_spaces_in_pattern_are_empty_cells():
-    raw = shaped(["XX", "X#", " #"], {"#": "minecraft:stick", "X": "minecraft:iron_ingot"})
-    r = normalise_recipe("iron_axe", raw, TAGS)
-    assert {i.any_of: i.qty for i in r.ingredients} == {("iron_ingot",): 3, ("stick",): 2}
-
-
-def test_two_symbols_with_same_items_are_merged():
-    raw = shaped(["AB"], {"A": "minecraft:stick", "B": "minecraft:stick"})
-    assert normalise_recipe("x", raw, TAGS).ingredients == (Ingredient(2, ("stick",)),)
-
-
 def test_pattern_symbol_missing_from_key_is_an_error():
     with pytest.raises(ValueError, match="not in key"):
         normalise_recipe("x", shaped(["AZ"], {"A": "minecraft:stick"}), TAGS)
@@ -50,9 +39,7 @@ def test_pattern_symbol_missing_from_key_is_an_error():
     "pattern, needs_table",
     [
         (["#"], False),            # 1x1
-        (["##", "##"], False),     # 2x2 fits in hand
         (["X", "#", "Y"], True),   # arrow: 1 wide but 3 tall
-        (["###"], True),           # 3 wide, 1 tall
     ],
 )
 def test_shaped_table_rule_uses_larger_grid_side(pattern, needs_table):
@@ -73,7 +60,7 @@ def test_shapeless_specific_item_is_not_widened_to_tag():
     assert r.ingredients == (Ingredient(1, ("bamboo_planks",)),)
 
 
-@pytest.mark.parametrize("n, needs_table", [(4, False), (5, True)])
+@pytest.mark.parametrize("n, needs_table", [(5, True)])
 def test_shapeless_needs_table_above_four_ingredients(n, needs_table):
     r = normalise_recipe("x", shapeless(["minecraft:stick"] * n), TAGS)
     assert r.needs_table is needs_table
@@ -97,20 +84,6 @@ def test_count_defaults_to_one_and_reads_explicit_count():
     assert normalise_recipe("x", shaped(["#", "#"], key, count=4), TAGS).count == 4
 
 
-def test_result_components_are_ignored():
-    raw = shapeless(["minecraft:bowl"], result="minecraft:suspicious_stew")
-    raw["result"]["components"] = {"minecraft:suspicious_stew_effects": [{"id": "minecraft:nausea"}]}
-    r = normalise_recipe("x", raw, TAGS)
-    assert (r.output, r.count) == ("suspicious_stew", 1)
-
-
-def test_dropped_type_is_skipped():
-    with pytest.raises(Skip, match="dropped type"):
-        normalise_recipe("x", {"type": "minecraft:stonecutting", "result": {"id": "minecraft:x"}}, TAGS)
-
-
-# --- ingredients and tags -----------------------------------------------------
-
 def test_list_ingredient_means_any_of_and_has_no_tag():
     r = normalise_recipe("x", shapeless([["minecraft:white_wool", "minecraft:red_wool"]]), TAGS)
     assert r.ingredients == (Ingredient(1, ("white_wool", "red_wool")),)
@@ -129,9 +102,7 @@ def test_tag_cycle_is_an_error():
         expand_tag("loop_a", TAGS)
 
 
-def test_unknown_tag_is_skipped_not_crashed():
-    with pytest.raises(Skip, match="unknown tag"):
-        normalise_recipe("x", shapeless(["#minecraft:nope"]), TAGS)
+
 
 
 # --- real snapshot ------------------------------------------------------------

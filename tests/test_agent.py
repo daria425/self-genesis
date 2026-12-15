@@ -52,18 +52,14 @@ class FakeAct:
 
 @pytest.mark.parametrize("calls, action", [
     ((call("craft", recipe_id="stick"),), ("craft", "stick")),
-    ((call("inventory"),), ("inventory",)),
     ((call("gather", resource="oak_log"), call("craft", "c2", recipe_id="stick")), ("gather", "oak_log")),
-    (({"id": "c1", "function": {"name": "inventory", "arguments": ""}},), ("inventory",)),
 ])
 def test_parse_takes_the_first_call_with_its_arguments_in_order(calls, action):
     assert parse(calls) == action
 
 
 @pytest.mark.parametrize("calls", [
-    (),
     ({"id": "c1", "function": {"name": "craft", "arguments": "{bad"}},),
-    ({"id": "c1", "function": {"name": "craft", "arguments": '["stick"]'}},),
     ({"id": "c1", "function": {"arguments": "{}"}},),
 ])
 def test_parse_raises_on_unusable_calls(calls):

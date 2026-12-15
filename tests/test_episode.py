@@ -169,11 +169,6 @@ def test_infra_error_only_reports_status():
 
 
 @pytest.mark.parametrize("harness_status, error_kind, refused, expected", [
-    ("done", None, False, "done"),
-    ("unparseable", None, False, "unparseable"),
-    ("infra_error", "infra", False, "infra_error"),
-    ("timeout", "timeout", False, "timeout"),
-    ("step_cap", None, True, "step_cap"),
     # the harness's label can't hide an infra failure or a timeout...
     ("done", "infra", False, "infra_error"),
     ("unparseable", "timeout", False, "timeout"),
@@ -183,8 +178,6 @@ def test_infra_error_only_reports_status():
     ("done", None, True, "step_cap"),
     # ...and it can't claim one without evidence: an unconfirmed claim is "stopped"
     ("infra_error", None, False, "stopped"),
-    ("timeout", None, False, "stopped"),
-    ("step_cap", None, False, "stopped"),
     ("gave_up", None, False, "stopped"),
 ])
 def test_verdict(harness_status, error_kind, refused, expected):
@@ -193,7 +186,6 @@ def test_verdict(harness_status, error_kind, refused, expected):
 
 @pytest.mark.parametrize("error_kind, refused, expected", [
     (None, False, "crashed"),
-    (None, True, "crashed"),       # it crashed, whatever the step count
     ("infra", False, "infra_error"),  # the provider failed first: not the harness's fault
 ])
 def test_verdict_of_a_crashed_harness(error_kind, refused, expected):

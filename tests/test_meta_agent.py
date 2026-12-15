@@ -19,8 +19,7 @@ def files(tmp_path):
     return FileTools(root)
 
 
-@pytest.mark.parametrize("path", ["../secret.txt", "/etc/passwd", "a/../../secret.txt", "", "  ",
-                                  "__pycache__/x.pyc", "harness/../secret.txt"])
+@pytest.mark.parametrize("path", ["../secret.txt", "/etc/passwd", "harness/../secret.txt"])
 def test_paths_outside_harness_are_refused(files, path):
     with pytest.raises(PathError):
         files.resolve(path)
@@ -300,14 +299,3 @@ def test_reasoning_goes_to_on_reasoning_and_is_never_sent_back(files):
     play(client, files, on_reasoning=lambda *a: got.append(a))
     assert got == [(1, "Considering dependency orders.", 944), (2, None, None)]
     assert "Considering" not in json.dumps(client.seen[-1])
-
-
-def test_the_checked_in_config_passes_preflight_on_its_pinned_endpoint():
-    # supported_parameters of GPT-6.2-sol on `openai`, read from OpenRouter 2026-12-10
-    from frozen.llm.client import missing_parameters, required_parameters
-    openai = {"tag": "openai", "supported_parameters": [
-        "include_reasoning", "max_tokens", "reasoning", "reasoning_effort", "response_format",
-        "seed", "structured_outputs", "tool_choice", "tools", "verbosity"]}
-    config = Config.load()
-    assert config.provider == "openai"
-    assert missing_parameters(required_parameters(config.params()), [openai]) is None

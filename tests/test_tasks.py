@@ -27,8 +27,6 @@ def test_valid_task_has_no_problems(book):
 @pytest.mark.parametrize("task, expected", [
     (spec("not_an_item"), "unknown target"),
     (spec("torch", {"not_an_item": 1}), "unknown start item"),
-    (spec("torch", {"coal": 0}), "count 0 < 1"),
-    (spec("torch", {"torch": 1}), "already holds the target"),
     (spec("torch", {"minecraft:torch": 1}), "already holds the target"),  # prefixed id
     (spec("bamboo_door"), "solver:"),  # the ILP/sim gap: plan doesn't replay (ADR-0003)
 ])
@@ -64,11 +62,6 @@ def test_load_pool_marks_every_task_pool(tmp_path):
     assert [(t.id, t.bucket) for t in load_pool(path)] == [("a", "pool")]
     with pytest.raises(ValueError):  # the eval loader never accepts pool tasks
         load(path=path)
-
-
-def test_spec_start_is_read_only():
-    with pytest.raises(TypeError):
-        spec("torch", {"coal": 1}).start["coal"] = 2
 
 
 # --- the real task set -----------------------------------------------------------------

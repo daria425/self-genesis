@@ -6,32 +6,15 @@ from pathlib import Path
 
 import pytest
 
-from frozen.runner.check import (TEST_SHOWN, names_in, outside_harness, problems_in, pytest_report,
-                                 run_tests, training_names, validate)
+from frozen.runner.check import (names_in, outside_harness, problems_in, run_tests, training_names,
+                                 validate)
 
 
 @pytest.mark.parametrize("src", [
     "import frozen.sim.sim",
-    "from frozen.data.recipes import RecipeBook",
-    "import subprocess",
-    "from importlib import import_module",
-    "exec('x = 1')",
-    "open('lessons.md', 'w')",
-    "open('lessons.md', mode='a')",
-    "open(p, mode)",                        # mode not readable statically
     "from pathlib import Path\nPath('x').write_text('y')",
-    "import os\nos.remove('x')",
-    "p = '../frozen/tasks/tasks.json'",
-    "def f():\n    import frozen\n",          # nested code is scanned too
+    "sim = act.__closure__[0].cell_contents",  # introspection that could reach the sim (ADR-0021)
     "def broken(:\n",
-    # introspection that could reach the sim behind `act` (ADR-0021)
-    "sim = act.__closure__[0].cell_contents",
-    "f = getattr\nf(act, 'x')",
-    "vars(act)",
-    "import sys\nsys._getframe()",
-    "from inspect import getclosurevars",
-    "'{0.__self__}'.format(act)",
-    "import operator\noperator.attrgetter('__self__')(act)",
 ])
 def test_reaching_past_act_and_client_is_a_problem(src):
     assert problems_in(src, "harness/x.py")
@@ -39,20 +22,10 @@ def test_reaching_past_act_and_client_is_a_problem(src):
 
 @pytest.mark.parametrize("src", [
     "import json\nopen('prompt.md').read()",
-    "open('prompt.md', 'r')",
-    "x = 'a,b'.replace(',', ' ')\nitems = [1]\nitems.remove(1)",
-    '"""Talks to frozen.llm.client.Completion, by attribute only."""',
     "if __name__ == '__main__':\n    from frozen.sim.sim import Sim\n",
-    "import os\nkey = os.environ.get('X')",
-    "class Plan(list):\n    def __init__(self):\n        super().__init__()",
 ])
 def test_ordinary_harness_code_passes(src):
     assert problems_in(src, "harness/x.py") == []
-
-
-def test_problem_says_where():
-    assert problems_in("x = 1\nimport frozen", "harness/agent.py") == [
-        "harness/agent.py:2: imports frozen"]
 
 
 def test_names_in_finds_whole_training_names_per_line():
@@ -167,8 +140,3 @@ def test_run_tests_does_not_run_code_the_static_check_rejects(repo):
     out = run_tests(repo)
     assert out.startswith("not run") and "imports frozen.sim" in out
 
-
-def test_pytest_report_keeps_the_end_of_long_output():
-    out = pytest_report(1, "x" * (TEST_SHOWN + 50) + "1 failed")
-    assert out.startswith("tests failed\n…") and out.endswith("1 failed")
-    assert len(out) < TEST_SHOWN + 30

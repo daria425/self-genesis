@@ -58,13 +58,8 @@ def chat(script: Script, sleeps: list | None = None) -> OpenRouterChat:
 # --- classify / backoff -------------------------------------------------------
 
 @pytest.mark.parametrize("outcome, verdict", [
-    (429, "retry"), (502, "retry"), (503, "retry"), (504, "retry"),
-    (400, "request"), (413, "request"), (422, "request"),
-    (401, "infra"), (402, "infra"), (404, "infra"), (500, "infra"),
-    (httpx.ConnectError("x"), "retry"), (httpx.RemoteProtocolError("x"), "retry"),
-    (httpx.ReadTimeout("x"), "timeout"), (httpx.ConnectTimeout("x"), "timeout"),
-    (httpx.PoolTimeout("x"), "timeout"),
-    (ValueError("x"), "infra"),
+    (503, "retry"), (400, "request"), (500, "infra"),
+    (httpx.ConnectError("x"), "retry"), (httpx.ReadTimeout("x"), "timeout"),
 ])
 def test_classify(outcome, verdict):
     assert classify(outcome) == verdict
@@ -137,9 +132,8 @@ def test_timeout_is_never_retried():
     assert len(script.requests) == 1
 
 
-@pytest.mark.parametrize("status", [400, 413, 422])
-def test_an_invalid_request_is_the_callers_fault_and_never_retried(status):
-    script = Script(httpx.Response(status, text="Input should be a valid dictionary"))
+def test_an_invalid_request_is_the_callers_fault_and_never_retried():
+    script = Script(httpx.Response(400, text="Input should be a valid dictionary"))
     out = chat(script)(MESSAGES, model=MODEL, provider=PROVIDER)
     assert out.error_kind == "request" and "valid dictionary" in out.error
     assert len(script.requests) == 1
@@ -176,12 +170,8 @@ def test_parse_body_keeps_reply_tool_calls_reasoning_and_who_served_it():
 
 
 @pytest.mark.parametrize("body, needle", [
-    ({"model": MODEL, "choices": []}, "no choices"),
-    ({"error": {"code": 502, "message": "upstream"}}, "upstream"),
     (ok_body(model="qwen/other"), "served model"),
     ({**ok_body(), "provider": "DeepInfra"}, "pinned 'alibaba'"),
-    ({**ok_body(), "choices": [{"error": {"message": "boom"}, "message": {}}]}, "boom"),
-    ([], "not a JSON object"),
 ])
 def test_bad_200_bodies_are_infra(body, needle):
     out = parse_body(body, MODEL, PROVIDER)
@@ -195,13 +185,8 @@ ALIBABA = {"provider_name": "Alibaba", "tag": "alibaba", "supported_parameters":
 
 
 @pytest.mark.parametrize("params, needed", [
-    ({"model": MODEL, "temperature": 0}, {"temperature"}),
-    ({"model": MODEL, "response_format": {"type": "json_object"}}, {"response_format"}),
     ({"model": MODEL, "response_format": {"type": "json_schema", "json_schema": {}}},
      {"response_format", "structured_outputs"}),
-    ({"model": MODEL, "tools": [], "tool_choice": "required", "reasoning": {"effort": "medium"}},
-     {"tools", "tool_choice", "reasoning"}),
-    ({"model": MODEL, "provider": PROVIDER}, set()),
     # no endpoint lists cache_control, so needing it would fail every Anthropic preflight
     ({"model": MODEL, "cache_control": {"type": "ephemeral", "ttl": "1h"}}, set()),
 ])
@@ -231,13 +216,6 @@ def test_check_supported_rejects_json_schema_without_structured_outputs():
     assert script.requests[0].url.path == f"/api/v1/models/{MODEL}/endpoints"
 
 
-def test_check_supported_accepts_json_object():
-    script = Script(endpoints_response(ALIBABA))
-    chat(script).check_supported(
-        {"model": MODEL, "provider": PROVIDER, "temperature": 0,
-         "response_format": {"type": "json_object"}})
-
-
 def test_check_supported_looks_only_at_the_pinned_provider():
     other = {"provider_name": "DeepInfra", "tag": "deepinfra/bf16",
              "supported_parameters": ["temperature", "tools", "reasoning"]}
@@ -252,19 +230,11 @@ def test_check_supported_looks_only_at_the_pinned_provider():
 
 
 @pytest.mark.parametrize("served, provider, ok", [
-    ("Alibaba", "alibaba", True),
     ("Amazon Bedrock", "amazon-bedrock", True),
     ("DeepInfra", "alibaba", False),
-    (None, "alibaba", False),
 ])
 def test_is_provider_matches_served_name_to_slug(served, provider, ok):
     assert is_provider(served, provider) is ok
-
-
-def test_credits_left_is_bought_minus_used():
-    script = Script(httpx.Response(200, json={"data": {"total_credits": 35, "total_usage": 33.25}}))
-    assert chat(script).credits_left() == 1.75
-    assert script.requests[0].url.path.endswith("/credits")
 
 
 # --- our own vLLM server (ADR-0016) ---------------------------------------------

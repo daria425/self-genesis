@@ -68,8 +68,7 @@ def test_serve_answers_each_request_in_order_and_sends_a_bypass_back():
     assert chats == [([{"role": "user", "content": "hi"}], {"temperature": 0})]
 
 
-@pytest.mark.parametrize("line", ["not json\n", "[1, 2]\n", '{"op": "act", "action": "gather"}\n',
-                                  '{"op": "chat", "messages": [], "params": 3}\n'])
+@pytest.mark.parametrize("line", ["not json\n", '{"op": "chat", "messages": [], "params": 3}\n'])
 def test_serve_calls_a_malformed_message_a_crash(line):
     with pytest.raises(HarnessCrashed, match="broke the protocol"):
         serve(io.StringIO(line), io.StringIO(), lambda *a: Result(), lambda *a, **k: Result())

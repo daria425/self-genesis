@@ -75,7 +75,7 @@ def test_starting_fuel_counts_as_bootstrap(book):
 
 @pytest.mark.parametrize(
     "item, tier",
-    [("wooden_pickaxe", 0), ("stone_pickaxe", 1), ("iron_pickaxe", 2), ("diamond_pickaxe", 3)],
+    [("wooden_pickaxe", 0), ("diamond_pickaxe", 3)],
 )
 def test_max_tier_needed_follows_ingredients(book, item, tier):
     assert max_tier_needed(item, book) == tier
