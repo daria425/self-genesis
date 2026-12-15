@@ -101,7 +101,7 @@ def test_infra_errors_are_played_once_more_and_the_second_result_counts(tmp_path
     assert json.loads((tmp_path / "r" / "train.json").read_text())["rerun"] == out["rerun"]
 
 
-def test_world_hash_follows_what_scores_a_run_and_ignores_the_runner(tmp_path):
+def test_world_hash_follows_what_scores_a_run_and_ignores_the_rest_of_the_runner(tmp_path):
     for d in ("sim", "runner"):
         (tmp_path / d).mkdir()
         (tmp_path / d / "x.py").write_text("v1")
@@ -111,4 +111,7 @@ def test_world_hash_follows_what_scores_a_run_and_ignores_the_runner(tmp_path):
     (tmp_path / "sim" / "__pycache__" / "x.pyc").write_text("junk")
     assert world_hash(tmp_path) == before
     (tmp_path / "sim" / "x.py").write_text("v2")
+    assert world_hash(tmp_path) != before
+    before = world_hash(tmp_path)  # the bypass rules live in the episode runner: s44 reused a
+    (tmp_path / "runner" / "episode.py").write_text("v2")  # baseline from before its rule
     assert world_hash(tmp_path) != before

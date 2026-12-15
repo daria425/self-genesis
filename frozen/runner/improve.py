@@ -29,10 +29,16 @@ told: no verdict, nothing from the gate).
   (resumable with `resume=True`) when credits drop under `MIN_CREDITS` dollars or an eval lost
   more than `MAX_LOST` of its tasks to infra errors or crashes. The Meta Agent's conversation is
   saved after every turn; when a submit runs out of turns, the files go back to the last submit.
+- Fail fast (2026-12-15, after s44–s47 lost a night to a rule false positive): a baseline with
+  any `bypassed` or `crashed` run is unusable (the bare harness never does either, so it's our
+  bug); a submit whose train and gate runs are together more than `MAX_BYPASSED` bypassed pauses
+  the session with the commonest bypass reasons; and a session whose first `PROGRESS_SUBMITS`
+  counted submits never beat the baseline's train success by `MIN_GAIN` stops.
 """
 
 import json
 import logging
+from collections import Counter
 import subprocess
 import sys
 from collections.abc import Callable, Mapping, Sequence
@@ -63,6 +69,8 @@ SHOWN = (("success_rate", "success"), ("mean_action_efficiency", "action_efficie
 PATIENCE = 5  # submits in a row without a new best end the session
 MIN_CREDITS = 10.0  # dollars; below this the session pauses before the next eval (one submit: $0.8–3.2 with qwen; one uncached Opus turn ~$1.50)
 MAX_LOST = 0.25  # share of an eval's tasks that may end excluded or crash the runner
+MAX_BYPASSED = 0.7  # share of a submit's runs (train + gate) that may end bypassed
+PROGRESS_SUBMITS, MIN_GAIN = 3, 0.2  # by then some submit must beat baseline train success by this
 
 
 class Pause(Exception):
@@ -263,6 +271,47 @@ def lost(report: Mapping[str, Any], max_lost: float = MAX_LOST) -> str | None:
     return None
 
 
+def baseline_problem(report: Mapping[str, Any]) -> str | None:
+    """Why a baseline eval can't be trusted, or None: the bare harness ended a run `bypassed` or
+    `crashed`, which only our own code can cause (s40's baseline had a bypassed `craft 4`, the
+    rule false positive that later cost s44–s47). Pure."""
+    statuses = report["summary"]["statuses"]
+    bad = {k: statuses[k] for k in ("bypassed", "crashed") if statuses.get(k)}
+    return (f"baseline {report['run_id']} has runs the bare harness can't cause: {bad}; "
+            "check the runner's rules before running a session") if bad else None
+
+
+def bypass_problem(reports: Sequence[Mapping[str, Any]],
+                   max_bypassed: float = MAX_BYPASSED) -> str | None:
+    """Why a submit should pause the session, or None: more than `max_bypassed` of its runs
+    (train and gate together) ended `bypassed`. Names the commonest reasons, so a rule false
+    positive shows at a glance. Pure."""
+    total = sum(r["summary"]["tasks"] for r in reports)
+    n = sum(r["summary"]["statuses"].get("bypassed", 0) for r in reports)
+    if not total or n / total <= max_bypassed:
+        return None
+    why = Counter("; ".join(str(res["report"]["grade"].get("error")).split("; ")[:2])
+                  for r in reports for res in r.get("results", ())
+                  if (res.get("report") or {}).get("grade", {}).get("status") == "bypassed")
+    common = "; ".join(f"{k} ×{v}" for k, v in why.most_common(3))
+    return f"{n} of {total} runs bypassed (over {max_bypassed:.0%}): {common}"
+
+
+def no_progress(baseline: Mapping[str, Any], submits: Sequence[Mapping[str, Any]],
+                after: int = PROGRESS_SUBMITS, gain: float = MIN_GAIN) -> str | None:
+    """Why the session should stop, or None: `after` counted submits in, none has beaten the
+    baseline's train success by `gain` (s45–s47 never passed 0.33 from 0.17). Pure."""
+    counted = [s for s in submits if s["outcome"] != "no_change"]
+    if len(counted) < after:
+        return None
+    base = baseline["success"] or 0.0
+    top = max(((s.get("train") or {}).get("success") or 0.0 for s in counted), default=0.0)
+    if top >= base + gain - 1e-9:
+        return None
+    return (f"no progress: {len(counted)} submits, best train success {top} against the "
+            f"baseline's {base} (needs +{gain})")
+
+
 PROGRESS_HEAD = ("| submit | at (UTC) | outcome | train success / eff / invalid | "
                  "held-back success / eff / invalid | note |\n| --- | --- | --- | --- | --- | --- |\n")
 
@@ -385,7 +434,7 @@ def _session(session: str, max_submits: int, repo: Repo, out_dir: Path, runs: Pa
 
         base_train, base_gate = both(baseline)
         for report in (base_train, base_gate):
-            if problem := lost(report):
+            if problem := lost(report) or baseline_problem(report):
                 raise RuntimeError(f"baseline unusable: {problem}")
         base_commit = repo.head()
         (out_dir / BASELINE).write_text(json.dumps(
@@ -454,6 +503,8 @@ def _session(session: str, max_submits: int, repo: Repo, out_dir: Path, runs: Pa
             elif sum(s["submit"] > best["submit"] and s["outcome"] != "no_change"
                      for s in submits) >= PATIENCE:
                 ended["reason"] = f"no new best in the last {PATIENCE} submits"
+            elif stalled := no_progress(metrics(base_train["summary"]), submits):
+                ended["reason"] = stalled
             stop = bool(ended)
             if stop:
                 log.info("stopping: %s", ended["reason"])
@@ -483,6 +534,8 @@ def _session(session: str, max_submits: int, repo: Repo, out_dir: Path, runs: Pa
         for report in (cand_train, cand_gate):
             if problem := lost(report):
                 raise Pause(problem)
+        if problem := bypass_problem((cand_train, cand_gate)):
+            raise Pause(problem)
         record["runs"] = {"train": cand_train["run_id"], "gate": cand_gate["run_id"]}
         record["train"] = metrics(cand_train["summary"])
         # gate numbers stay in the record for us; render_result never shows them

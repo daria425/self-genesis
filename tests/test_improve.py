@@ -9,8 +9,8 @@ import pytest
 from frozen.data.recipes import RecipeBook
 from frozen.runner.episode import TASK_RUNNER_MODEL, TASK_RUNNER_PROVIDER
 from frozen.runner.eval import harness_hash, world_hash
-from frozen.runner.improve import (PATIENCE, Repo, eval_subprocess, find_run, improve_session, lost,
-                                   meta_default,
+from frozen.runner.improve import (PATIENCE, PROGRESS_SUBMITS, Repo, bypass_problem, eval_subprocess,
+                                   find_run, improve_session, lost, meta_default, no_progress,
                                    worktree_dir)
 
 
@@ -375,7 +375,7 @@ def test_lost_names_an_eval_with_too_many_tasks_gone():
 
 
 def test_no_new_best_in_patience_submits_ends_the_session(repo, book):
-    evals = Evals({"v1": (summary(success=0.6), summary())})
+    evals = Evals({"v1": (summary(success=0.8), summary())})
     steps = [{"prompt.md": "v1"}] + [{"prompt.md": f"meh{i}"} for i in range(PATIENCE + 2)]
     out = session(repo, evals, Meta(*steps), book, n=len(steps))
     assert out["submits"] == 1 + PATIENCE and out["meta_status"] == "stopped"
@@ -384,7 +384,7 @@ def test_no_new_best_in_patience_submits_ends_the_session(repo, book):
 
 
 def test_a_submit_that_changed_nothing_does_not_count_toward_patience(repo, book):
-    evals = Evals({"v1": (summary(success=0.6), summary())})
+    evals = Evals({"v1": (summary(success=0.8), summary())})
     steps = [{"prompt.md": "v1"}, {"prompt.md": "meh0"}, {}] + [
         {"prompt.md": f"meh{i}"} for i in range(1, PATIENCE + 1)]
     out = session(repo, evals, Meta(*steps), book, n=len(steps))
@@ -419,6 +419,59 @@ def test_an_eval_that_lost_most_tasks_pauses_the_session(repo, book):
     out = session(repo, evals, Meta({"prompt.md": "v1"}), book)
     assert out["meta_status"] == "paused" and "20 of 30" in out["meta_error"]
     assert out["submits"] == 0
+
+
+def bypassed_eval(n, tasks, why="sim action dictated by the harness: get_recipe table"):
+    results = [{"id": f"t{i}", "report": {"grade": {
+        "status": "bypassed" if i < n else "done",
+        "error": f'{why}; "table" appears in message 0 (system); the harness may not ...'
+        if i < n else None}}} for i in range(tasks)]
+    statuses = {"bypassed": n, "done": tasks - n} if n < tasks else {"bypassed": n}
+    return dict(summary(success=0.1), tasks=tasks, statuses=statuses), results
+
+
+def test_a_mostly_bypassed_submit_pauses_the_session_and_names_the_reason(repo, book):
+    """s44 submit 1: 44 of 49 runs bypassed on `table`/`log`, a rule false positive."""
+    (train, results), (gate, _) = bypassed_eval(25, 30), bypassed_eval(19, 19)
+    evals = Evals({"v1": (train, gate, results)})
+    out = session(repo, evals, Meta({"prompt.md": "v1"}), book)
+    assert out["meta_status"] == "paused" and out["resumable"] and out["submits"] == 0
+    assert out["meta_error"].startswith("44 of 49 runs bypassed")
+    assert 'get_recipe table; "table" appears in message 0 (system) ×' in out["meta_error"]
+
+
+def test_bypass_problem_counts_train_and_gate_together():
+    """s41 submit 1: 36 of 49 is over 70% though neither eval alone decides it."""
+    reports = [{"summary": s, "results": r} for s, r in (bypassed_eval(22, 30), bypassed_eval(14, 19))]
+    assert bypass_problem(reports).startswith("36 of 49")
+    assert bypass_problem([{"summary": bypassed_eval(21, 30)[0], "results": []}]) is None  # exactly 70%
+
+
+def test_a_baseline_with_a_bypassed_run_stops_the_session_before_the_meta_agent(repo, book):
+    """s40's baseline had one bypassed run (`craft 4`): the bare harness can't, so it's our bug."""
+    base = dict(summary(), tasks=30, statuses={"done": 29, "bypassed": 1})
+    evals = Evals({"play": (base, summary())})
+    meta = Meta({"prompt.md": "v1"})
+    with pytest.raises(RuntimeError, match="baseline unusable.*bypassed"):
+        session(repo, evals, meta, book)
+    assert not hasattr(meta, "root")  # the Meta Agent never started
+
+
+def test_no_progress_after_three_submits_ends_the_session(repo, book):
+    """s45–s47: train success stayed 0.1–0.33 against a 0.17 baseline, submit after submit."""
+    evals = Evals({f"v{i}": (summary(success=0.6), summary()) for i in range(1, 6)})
+    out = session(repo, evals, Meta(*[{"prompt.md": f"v{i}"} for i in range(1, 6)]), book, n=5)
+    assert out["submits"] == PROGRESS_SUBMITS and out["meta_status"] == "stopped"
+    assert out["stop_reason"].startswith("no progress") and not out["resumable"]
+
+
+def test_no_progress_ignores_unchanged_submits_and_clears_once_a_submit_gains_enough():
+    base = {"success": 0.17}
+    sub = lambda s, outcome="not_best": {"outcome": outcome, "train": {"success": s}}  # noqa: E731
+    assert no_progress(base, [sub(0.3), sub(0.2), sub(None, "no_change")]) is None
+    assert no_progress(base, [sub(0.3), sub(0.2), sub(None, "rejected_check")])
+    assert no_progress(base, [sub(0.13), sub(0.6), sub(0.33)]) is None  # s44: 0.6 at submit 2
+    assert no_progress({"success": None}, [sub(0.0)] * 3)
 
 
 def test_progress_has_one_line_per_submit_with_held_back_numbers(repo, book):

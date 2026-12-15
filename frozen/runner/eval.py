@@ -41,13 +41,15 @@ HARNESS_DIR = ROOT / "harness"
 
 
 FROZEN_DIR = ROOT / "frozen"
-WORLD = ("data", "grader", "sim", "solver", "tasks")  # what decides a run's score; runner/llm don't
+# what decides a run's score; the rest of runner/ and llm/ don't. The episode runner does: its
+# verdicts and the bypass rules (ADR-0020/0021), so a rule change re-runs the baseline.
+WORLD = ("data", "grader", "sim", "solver", "tasks", "runner/episode.py")
 
 
 def content_hash(paths: Sequence[Path], root: Path) -> str:
     """Hash of every file under `paths` (paths relative to `root`, and bytes), caches ignored."""
     h = hashlib.sha256()
-    files = sorted(p for d in paths if d.exists() for p in d.rglob("*")
+    files = sorted(p for d in paths if d.exists() for p in ([d] if d.is_file() else d.rglob("*"))
                    if p.is_file() and "__pycache__" not in p.parts)
     for path in files:
         h.update(str(path.relative_to(root)).encode() + b"\0" + path.read_bytes() + b"\0")
