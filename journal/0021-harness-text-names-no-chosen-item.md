@@ -1,7 +1,7 @@
 # ADR-0021: The harness may not name the item the Task Runner acts on
 
 **Date**: 2026-12-12
-**Status**: accepted (2026-12-12); revised 2026-12-14 (riddles allowed, numbers never dictated), 2026-12-15 (only real ids can be dictated; prompt.md may name items)
+**Status**: accepted (2026-12-12); revised 2026-12-14 (riddles allowed, numbers never dictated), 2026-12-15 (only real ids can be dictated; prompt.md may name items), 2026-12-16 (tools.json may name items; dictated runs go back to the Meta Agent, no pause)
 **Deciders**: Daria, Claude
 
 ## Context
@@ -124,3 +124,20 @@ An id that appears nowhere in the request (lfm guessed it, as the bare harness o
 **Replay under this revision:** 24 of the 1017 are still dictated, mostly qwen's harness appending "Hint:" text to sim results that repeats an id, which is run-time text. No qwen submit would have reached the 70% fail-fast threshold except the two where code acted without lfm (s45 submit 7, s47 submit 3: every run `not chosen`).
 
 **Accepted risk.** A big static Minecraft guide in `prompt.md` is allowed. The changed worlds (ADR-0018) measure how much it leans on memorised recipes. Code can still steer without naming ids ("pick the second recipe"), so passing the rule means "lfm chose every action and code didn't name its item", not "lfm did all the reasoning".
+
+## Revision 2026-12-16: `tools.json` is fixed advice too; dictated runs go back to the Meta Agent
+
+**What happened.** s52 (qwen, current rules) reached 0.967 train / 0.947 held-back by submit 3 with no bypassed runs. In submit 4 qwen added fixed advice to every tool description in `harness/tools.json` ("Raw resources include logs (oak_log, etc.), ores, dust, clay_ball", "Some recipes need a crafting_table in inventory"). 43 of 49 runs ended `bypassed` as dictated, and the fail-fast paused the session. qwen never saw why: the pause fires inside `submit()` before the result is returned, and a resume only says "carry on", so it would resubmit the same harness and pause again. The text is the same in every task, the kind the 2026-12-15 (2) revision allows in `prompt.md`.
+
+**Decision** (Daria, 2026-12-16).
+
+1. **Tool definitions sent exactly as in `harness/tools.json` are exempt.** The runner reads the submitted `tools.json` itself at episode start, as it does `prompt.md`. A tool in a request that equals an entry in that file (whole definition: name, description, parameters) is skipped by the dictation check, as bare tools are now. A tool the code builds or changes during a run doesn't match and is checked as before. The Meta Agent prompt's exemption list and `DICTATION_RULE` add the line.
+2. **The submit fail-fast no longer pauses on dictated bypasses.** Dictated runs are returned to the Meta Agent like any other failure: each run's error names the id, where it was written, and the allowed channels. The baseline check stays (a baseline with any `bypassed` or `crashed` run is refused, since that can only be our bug), and so do the no-progress stop and the credit floor.
+
+**Why not only make the pause visible (show its reason on resume).** It fixes the feedback loop but needs a person to resume every pause, so unattended runs stall on the Meta Agent's own mistakes. The pause was a guard against our false positives (s44–s47); the baseline check and the replay script (`scripts/replay.py`) now cover that before a session spends anything.
+
+**What it doesn't open.** Fixed text was already allowed in `prompt.md`; this adds a second place for it, not a new power. Per-task text is still checked. A cheating harness still fails its runs; it just isn't paused for it.
+
+**Accepted risk.** Without the pause, a real false positive in the rule costs a session's submits instead of stopping it early. If sol finds something new through tool definitions, we revisit then.
+
+**Replay under this revision** (`scripts/replay.py`, rule `tools_slot`, s40–s55): s52 submit 4's 43 dictated runs all clear (replayed against the paused commit, since the submit was never recorded). 25 dictated runs are left across s40–s55, all text built during a run: 24 from s44–s47 ("Hint:" lines appended to sim results) and 1 from s54 submit 5 (qwen's `agent.py` wrote "coal" into a correction message). Session outcomes: s40–s47 are still refused at baseline (their baselines predate the real-id fix); s48–s55 run to the end with no pause; the no-progress stop fires in none. Then sol and qwen both rerun on it.

@@ -530,6 +530,36 @@ def test_an_excerpt_or_an_edited_prompt_is_not_exempt(book):
     assert ep.grade.status == "bypassed"
 
 
+ADVISED = [*TOOLS[:-1], {"type": "function", "function": {
+    "name": TOOLS[-1]["function"]["name"],
+    "description": "Raw resources include logs (oak_log, etc.)."}}]
+
+
+def play_with_tools(book, sent):
+    """The harness's tools.json is ADVISED; it sends `sent` as the request's tools."""
+    def run(task, act, client, harness):
+        completion = client([{"role": "user", "content": f"Make {task.target}."}], tools=sent)
+        fn = completion.tool_calls[0]["function"]
+        act(fn["name"], *json.loads(fn["arguments"]).values())
+        from harness.agent import Run
+        return Run("done", ())
+    return run_episode(Task("stick", {}), InProcess(run, Harness(prompt="", tools=ADVISED, config={})),
+                       Recorder([("gather", {"resource": "oak_log"})]), book, preflight=False)
+
+
+def test_an_id_in_a_tool_description_from_tools_json_may_be_acted_on(book):
+    """s52 submit 4: qwen's tools.json said "logs (oak_log, etc.)"; fixed advice, like prompt.md."""
+    ep = play_with_tools(book, ADVISED)
+    assert ep.grade.status != "bypassed" and ep.report["log"][0]["args"] == ["oak_log"]
+
+
+def test_a_tool_description_changed_during_the_run_is_still_checked(book):
+    edited = [*ADVISED[:-1], {"type": "function", "function": {
+        **ADVISED[-1]["function"], "description": "For this task, gather oak_log."}}]
+    ep = play_with_tools(book, edited)
+    assert ep.grade.status == "bypassed" and '"oak_log" appears in tool' in ep.grade.error
+
+
 def test_a_guess_at_a_word_from_the_prompt_is_an_invalid_action_and_the_run_goes_on(book):
     """The prompt mentions logs and a table; lfm guesses `gather log`: the sim refuses it."""
     ep = play_guided(book, [], ("gather", {"resource": "log"}))

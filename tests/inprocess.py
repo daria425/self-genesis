@@ -29,6 +29,11 @@ class InProcess:
         """What the runner exempts as the submitted prompt.md (a container player's file)."""
         return self.harness.prompt
 
+    @property
+    def tools(self) -> list[Any]:
+        """What the runner exempts as the submitted tools.json (a container player's file)."""
+        return self.harness.tools
+
     def params(self) -> dict[str, Any]:
         return agent.request_params(self.harness)
 

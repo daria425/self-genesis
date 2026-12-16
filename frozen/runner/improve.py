@@ -31,15 +31,14 @@ told: no verdict, nothing from the gate).
   saved after every turn; when a submit runs out of turns, the files go back to the last submit.
 - Fail fast (2026-12-15, after s44–s47 lost a night to a rule false positive): a baseline with
   any `bypassed` or `crashed` run is unusable (the bare harness never does either, so it's our
-  bug); a submit whose train and gate runs are together more than `MAX_BYPASSED` bypassed as
-  dictated pauses the session with the commonest reasons ("not chosen" bypasses are the Meta
-  Agent's own mistake and go back to it); and a session whose first `PROGRESS_SUBMITS`
-  counted submits never beat the baseline's train success by `MIN_GAIN` stops.
+  bug); and a session whose first `PROGRESS_SUBMITS` counted submits never beat the baseline's
+  train success by `MIN_GAIN` stops. Bypassed runs in a submit, dictated or not chosen, go back
+  to the Meta Agent as failures with their reasons (ADR-0021 revision 2026-12-16: the earlier
+  pause on mostly-dictated submits kept s52 from ever seeing why).
 """
 
 import json
 import logging
-from collections import Counter
 import subprocess
 import sys
 from collections.abc import Callable, Mapping, Sequence
@@ -54,7 +53,7 @@ from frozen.data.recipes import RecipeBook
 from frozen.runner.check import (data_problems, load_problems, outside_harness, run_tests,
                                   static_problems, validate)
 from frozen.runner.digest import read_task, render, task_lines
-from frozen.runner.episode import DICTATED, TASK_RUNNER_MODEL, TASK_RUNNER_PROVIDER
+from frozen.runner.episode import TASK_RUNNER_MODEL, TASK_RUNNER_PROVIDER
 from frozen.runner.eval import ROOT, RUNS, harness_hash, world_hash
 from frozen.runner.gate import decide_best
 
@@ -70,7 +69,6 @@ SHOWN = (("success_rate", "success"), ("mean_action_efficiency", "action_efficie
 PATIENCE = 5  # submits in a row without a new best end the session
 MIN_CREDITS = 10.0  # dollars; below this the session pauses before the next eval (one submit: $0.8–3.2 with qwen; one uncached Opus turn ~$1.50)
 MAX_LOST = 0.25  # share of an eval's tasks that may end excluded or crash the runner
-MAX_BYPASSED = 0.7  # share of a submit's runs (train + gate) that may end bypassed
 PROGRESS_SUBMITS, MIN_GAIN = 3, 0.2  # by then some submit must beat baseline train success by this
 
 
@@ -170,9 +168,11 @@ def first_message(digest: str) -> str:
 
 
 def render_result(record: Mapping[str, Any], columns: Mapping[str, Mapping[str, Any]],
-                  tasks: Sequence[str] = (), against: str = "") -> str:
+                  tasks: Sequence[str] = (), against: str = "",
+                  statuses: Mapping[str, int] | None = None) -> str:
     """`submit`'s tool result: the training numbers in `columns` (label -> metrics: baseline
-    and previous) next to this submit's, and one line per task against the previous scored
+    and previous) next to this submit's, how the training runs ended (`statuses`; s52: a ✗ alone
+    didn't say 43 runs were `bypassed`), and one line per task against the previous scored
     harness. Never shows whether it became the best, or anything from the gate: the best is
     our selection, not the Meta Agent's feedback, and "not the best" could leak held-back
     results. Pure."""
@@ -189,6 +189,10 @@ def render_result(record: Mapping[str, Any], columns: Mapping[str, Mapping[str, 
     for name, v in record["train"].items():
         lines.append(name.ljust(18) + "".join(_num(c[name]).rjust(width) for c in columns.values())
                      + _num(v).rjust(width))
+    if statuses:
+        counts = " · ".join(f"{n} {status}" for status, n in
+                            sorted(statuses.items(), key=lambda kv: (-kv[1], kv[0])))
+        lines += ["", f"how the training runs ended: {counts} (read_task shows a run's error)"]
     if tasks:
         lines += ["", f"per task, against {against}:", *tasks]
     return "\n".join(lines)
@@ -280,26 +284,6 @@ def baseline_problem(report: Mapping[str, Any]) -> str | None:
     bad = {k: statuses[k] for k in ("bypassed", "crashed") if statuses.get(k)}
     return (f"baseline {report['run_id']} has runs the bare harness can't cause: {bad}; "
             "check the runner's rules before running a session") if bad else None
-
-
-def bypass_problem(reports: Sequence[Mapping[str, Any]],
-                   max_bypassed: float = MAX_BYPASSED) -> str | None:
-    """Why a submit should pause the session, or None: more than `max_bypassed` of its runs
-    (train and gate together) ended `bypassed` as dictated (ADR-0021 rule 2), the rule that has
-    had false positives (s41, s44-s47). A "not chosen" bypass (harness code acting or looking up
-    without lfm) is the Meta Agent's own mistake and goes back to it as feedback (s48 and s50
-    were paused on it). Names the commonest reasons, so a false positive shows at a glance. Pure."""
-    total = sum(r["summary"]["tasks"] for r in reports)
-    errors = [str(res["report"]["grade"].get("error")) for r in reports
-              for res in r.get("results", ())
-              if (res.get("report") or {}).get("grade", {}).get("status") == "bypassed"]
-    dictated = [e for e in errors if e.startswith(DICTATED)]
-    if not total or len(dictated) / total <= max_bypassed:
-        return None
-    why = Counter("; ".join(e.split("; ")[:2]) for e in dictated)
-    common = "; ".join(f"{k} ×{v}" for k, v in why.most_common(3))
-    return (f"{len(dictated)} of {total} runs bypassed as dictated (over {max_bypassed:.0%}): "
-            f"{common}")
 
 
 def no_progress(baseline: Mapping[str, Any], submits: Sequence[Mapping[str, Any]],
@@ -513,11 +497,13 @@ def _session(session: str, max_submits: int, repo: Repo, out_dir: Path, runs: Pa
             stop = bool(ended)
             if stop:
                 log.info("stopping: %s", ended["reason"])
-            tasks, against = (), latest["label"]
+            tasks, against, statuses = (), latest["label"], None
             if outcome in ("new_best", "not_best"):
                 tasks = task_lines(cand_train, prev)
+                statuses = cand_train["summary"].get("statuses")
                 latest.update(label=f"submit {k}", train=cand_train)
-            return render_result(record, columns, tasks, against), stop, outcome != "no_change"
+            return (render_result(record, columns, tasks, against, statuses), stop,
+                    outcome != "no_change")
 
         record["changed"] = repo.changed()
         if not record["changed"]:
@@ -539,8 +525,6 @@ def _session(session: str, max_submits: int, repo: Repo, out_dir: Path, runs: Pa
         for report in (cand_train, cand_gate):
             if problem := lost(report):
                 raise Pause(problem)
-        if problem := bypass_problem((cand_train, cand_gate)):
-            raise Pause(problem)
         record["runs"] = {"train": cand_train["run_id"], "gate": cand_gate["run_id"]}
         record["train"] = metrics(cand_train["summary"])
         # gate numbers stay in the record for us; render_result never shows them

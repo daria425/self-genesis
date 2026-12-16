@@ -38,7 +38,7 @@ import json
 import logging
 import re
 from collections import Counter
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -94,7 +94,7 @@ SIM_ACTIONS = WORLD_ACTIONS | {"get_recipe", "inventory"}
 DICTATED = "sim action dictated by the harness"
 DICTATION_RULE = ("the harness may not write the item or recipe id the model acts on; it may "
                   "reach the model only through harness/prompt.md sent whole as the first system "
-                  "message, sim results, the model's own replies, the task, or the bare prompt "
+                  "message, tool definitions sent exactly as in harness/tools.json, sim results, the model's own replies, the task, or the bare prompt "
                   "and tools")
 
 BARE = Path(__file__).resolve().parent / "bare"  # frozen copy of the v0 harness's prompt and tools
@@ -228,11 +228,13 @@ class Source:
     tainted: frozenset[str] = frozenset()
 
 
-def harness_written(messages: list[Any], tools: Any, sources: Iterable[Source]
-                    ) -> dict[str, str]:
+def harness_written(messages: list[Any], tools: Any, sources: Iterable[Source],
+                    fixed_tools: Sequence[Any] = ()) -> dict[str, str]:
     """The ids the harness wrote into one request, each with where it first appears. Whole copies
     of `sources` and of bare prompt lines and tool definitions are cut out first; a cut-out model
-    reply still counts for the ids it carries as `tainted`. Pure."""
+    reply still counts for the ids it carries as `tainted`. A tool equal to one in `fixed_tools`
+    (the submitted `harness/tools.json`) is fixed advice and skipped (ADR-0021 revision
+    2026-12-16); one changed in any way is checked. Pure."""
     found: dict[str, str] = {}
     cuts = sorted(sources, key=lambda src: len(src.text), reverse=True)
 
@@ -253,7 +255,7 @@ def harness_written(messages: list[Any], tools: Any, sources: Iterable[Source]
         for text in texts(body):
             scan(text, f"message {i} ({role})")
     for tool in tools or ():
-        if tool not in BARE_TOOLS:
+        if tool not in BARE_TOOLS and tool not in fixed_tools:
             name = ((tool.get("function") or {}).get("name") if isinstance(tool, Mapping) else None)
             for text in texts(tool, SCHEMA_KEYS):
                 scan(text, f"tool {name}")
@@ -302,9 +304,11 @@ class _Choices:
     """The sim actions the model has chosen and the harness hasn't used yet (ADR-0020, ADR-0021),
     and the texts the harness may pass on to the model."""
 
-    def __init__(self, sim: Sim, task: Task | None = None, prompt: str | None = None):
+    def __init__(self, sim: Sim, task: Task | None = None, prompt: str | None = None,
+                 tools: Sequence[Any] = ()):
         self.sim = sim
         self.prompt = prompt  # harness/prompt.md as submitted, read by the runner
+        self.tools = tools    # harness/tools.json as submitted, read by the runner
         self.unused: Counter[tuple] = Counter()
         self.dictated: dict[tuple, str] = {}  # choices that authorise nothing, and why
         self.sources: list[Source] = []       # sim results and model replies so far
@@ -315,7 +319,7 @@ class _Choices:
 
     def offer(self, messages: list[Any], params: Mapping[str, Any], completion: Any) -> None:
         written = harness_written(outside_prompt(messages, self.prompt), params.get("tools"),
-                                  self.sources)
+                                  self.sources, self.tools)
         calls = getattr(completion, "tool_calls", None) or ()
         if offers_choice(params):
             for action in chosen(calls, SIM_ACTIONS):
@@ -478,6 +482,19 @@ def submitted_prompt(player: Any) -> str | None:
     return path.read_text() if path.is_file() else None
 
 
+def submitted_tools(player: Any) -> list[Any]:
+    """`harness/tools.json` of the harness a player plays, read here like `submitted_prompt`.
+    Missing or not a JSON list: nothing is exempt."""
+    root = getattr(player, "harness_dir", None)
+    if root is None:
+        return list(getattr(player, "tools", None) or ())
+    try:
+        tools = json.loads((Path(root) / "tools.json").read_text())
+    except (OSError, ValueError):
+        return []
+    return tools if isinstance(tools, list) else []
+
+
 def run_episode(
     task: Task,
     player: Player | None = None,
@@ -508,7 +525,7 @@ def run_episode(
                                "model": model, "provider": provider},
     ) as span:
         sim = Sim(book, task.start)
-        choices = _Choices(sim, task, submitted_prompt(player))
+        choices = _Choices(sim, task, submitted_prompt(player), submitted_tools(player))
         watched = _Watched(client, sim, model, provider, choices)
         crashed = False
         # Plain functions, not the objects: their fields (`sim`, `choices`) would let a player

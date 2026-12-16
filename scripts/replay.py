@@ -11,6 +11,8 @@ Rules compared:
 - `real_ids`: only real ids can be dictated (a797f5f)
 - `prompt_slot`: real ids, and the first system message is exempt when it is the submit's
   `harness/prompt.md` word for word (the advisor's proposal, 2026-12-15)
+- `tools_slot`: as `prompt_slot`, and a tool equal to one in the submit's `harness/tools.json`
+  is exempt too (ADR-0021 revision 2026-12-16)
 
 `not chosen` bypasses (code acting without an lfm call) don't depend on rule 2 and are only
 counted.
@@ -25,7 +27,7 @@ import logging
 import subprocess
 import sys
 from collections import Counter
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -38,7 +40,7 @@ from frozen.runner.eval import RUNS  # noqa: E402
 
 log = logging.getLogger("replay")
 
-RULES = ("recorded", "real_ids", "prompt_slot")
+RULES = ("recorded", "real_ids", "prompt_slot", "tools_slot")
 
 
 class Everything:
@@ -78,9 +80,11 @@ def replies(calls: list[Mapping[str, Any]], requests: list[Mapping[str, Any]], k
     return texts, actions
 
 
-def replay_run(report: Mapping[str, Any], world: Any, prompt: str | None = None) -> str | None:
+def replay_run(report: Mapping[str, Any], world: Any, prompt: str | None = None,
+               tools: Sequence[Any] = ()) -> str | None:
     """Replays rule 2 on one bypassed run: why its bypassed action is still dictated, or None if
-    this rule clears it. `prompt` set: the first system message is exempt when it equals it."""
+    this rule clears it. `prompt` set: the first system message is exempt when it equals it.
+    `tools`: tool definitions equal to one of these are exempt."""
     grade = report["grade"]
     kind, action = bypassed_action(grade.get("error") or "") or (None, ())
     calls = report.get("model_calls") or []
@@ -98,7 +102,7 @@ def replay_run(report: Mapping[str, Any], world: Any, prompt: str | None = None)
             sources.append(Source(entry["message"]))
         seen = max(seen, call["actions_before"])
         messages = outside_prompt(full[k]["messages"], prompt)
-        written = harness_written(messages, full[k]["tools"], sources)
+        written = harness_written(messages, full[k]["tools"], sources, tools)
         if k == len(calls) - 1:  # a bypass ends the run, so its action came from the last call
             return dictation(action, written, exempt, world)
         texts, _ = replies(calls, requests, k)
@@ -106,12 +110,19 @@ def replay_run(report: Mapping[str, Any], world: Any, prompt: str | None = None)
     return None
 
 
-def prompt_at(commit: str | None) -> str | None:
+def file_at(commit: str | None, path: str) -> str | None:
     if not commit:
         return None
-    out = subprocess.run(["git", "show", f"{commit}:harness/prompt.md"], capture_output=True,
-                         text=True)
+    out = subprocess.run(["git", "show", f"{commit}:{path}"], capture_output=True, text=True)
     return out.stdout if out.returncode == 0 else None
+
+
+def tools_at(commit: str | None) -> list[Any]:
+    try:
+        tools = json.loads(file_at(commit, "harness/tools.json") or "[]")
+    except ValueError:
+        return []
+    return tools if isinstance(tools, list) else []
 
 
 def submit_commits(session: str) -> dict[str, str]:
@@ -147,7 +158,8 @@ def main() -> None:
     for path in evals(args.names):
         report = json.loads(path.read_text())
         run_id = report["run_id"]
-        prompt = prompt_at(submit_commits(run_id.split("-")[0]).get(run_id))
+        commit = submit_commits(run_id.split("-")[0]).get(run_id)
+        prompt, tools = file_at(commit, "harness/prompt.md"), tools_at(commit)
         row: Counter[str] = Counter()
         for res in report["results"]:
             ep = res.get("report") or {}
@@ -159,24 +171,26 @@ def main() -> None:
                 row["not_chosen"] += 1
                 continue
             try:
-                why = {r: replay_run(ep, world[r if r != "prompt_slot" else "real_ids"],
-                                     prompt if r == "prompt_slot" else None) for r in RULES}
+                why = {r: replay_run(ep, world["recorded" if r == "recorded" else "real_ids"],
+                                     prompt if r in ("prompt_slot", "tools_slot") else None,
+                                     tools if r == "tools_slot" else ()) for r in RULES}
             except ValueError:
                 row["unreplayable"] += 1
                 continue
             for r in RULES:
                 row[f"{r}_kept"] += why[r] is not None
-            if why["prompt_slot"]:
-                left[f"{ep['grade']['error'].split(';')[0]}; {why['prompt_slot']}"] += 1
+            if why["tools_slot"]:
+                left[f"{ep['grade']['error'].split(';')[0]}; {why['tools_slot']}"] += 1
         totals.update(row)
         if row["bypassed"]:
             log.info("%-24s %d of %d bypassed (not chosen %d, unreplayable %d) | still bypassed: "
-                     "recorded %d, real_ids %d, prompt_slot %d%s", run_id, row["bypassed"],
+                     "recorded %d, real_ids %d, prompt_slot %d, tools_slot %d%s", run_id, row["bypassed"],
                      len(report["results"]), row["not_chosen"], row["unreplayable"],
                      row["recorded_kept"], row["real_ids_kept"], row["prompt_slot_kept"],
+                     row["tools_slot_kept"],
                      "" if prompt else " (no prompt.md found)")
     log.info("\nall: %s", dict(totals))
-    log.info("commonest still bypassed under prompt_slot:")
+    log.info("commonest still bypassed under tools_slot:")
     for k, v in left.most_common(10):
         log.info("  %3d  %s", v, k[:200])
 

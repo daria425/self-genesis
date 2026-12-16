@@ -9,7 +9,7 @@ import pytest
 from frozen.data.recipes import RecipeBook
 from frozen.runner.episode import TASK_RUNNER_MODEL, TASK_RUNNER_PROVIDER
 from frozen.runner.eval import harness_hash, world_hash
-from frozen.runner.improve import (PATIENCE, PROGRESS_SUBMITS, Repo, bypass_problem, eval_subprocess,
+from frozen.runner.improve import (PATIENCE, PROGRESS_SUBMITS, Repo, eval_subprocess,
                                    find_run, improve_session, lost, meta_default, no_progress,
                                    worktree_dir)
 
@@ -423,37 +423,25 @@ def test_an_eval_that_lost_most_tasks_pauses_the_session(repo, book):
 
 
 def bypassed_eval(n, tasks, why="sim action dictated by the harness: get_recipe table"):
-    results = [{"id": f"t{i}", "report": {"grade": {
-        "status": "bypassed" if i < n else "done",
-        "error": f'{why}; "table" appears in message 0 (system); the harness may not ...'
-        if i < n else None}}} for i in range(tasks)]
+    from tests.test_digest import GRADE, result
+    bypassed = {**GRADE, "success": False, "action_efficiency": None, "status": "bypassed",
+                "error": f'{why}; "table" appears in message 0 (system); the harness may not ...'}
+    results = [result(f"t{i}", bypassed if i < n else GRADE) for i in range(tasks)]
     statuses = {"bypassed": n, "done": tasks - n} if n < tasks else {"bypassed": n}
     return dict(summary(success=0.1), tasks=tasks, statuses=statuses), results
 
 
-def test_a_mostly_bypassed_submit_pauses_the_session_and_names_the_reason(repo, book):
-    """s44 submit 1: 44 of 49 runs bypassed on `table`/`log`, a rule false positive."""
+def test_a_mostly_dictated_submit_is_scored_and_the_meta_agent_reads_why(repo, book):
+    """s52 submit 4: 43 of 49 runs dictated by qwen's own tool descriptions. The pause kept it
+    from ever seeing why; now the submit counts and each run's reason goes back to it."""
     (train, results), (gate, gate_results) = bypassed_eval(25, 30), bypassed_eval(19, 19)
     evals = Evals({"v1": (train, gate, results, gate_results)})
-    out = session(repo, evals, Meta({"prompt.md": "v1"}), book)
-    assert out["meta_status"] == "paused" and out["resumable"] and out["submits"] == 0
-    assert out["meta_error"].startswith("44 of 49 runs bypassed")
-    assert 'get_recipe table; "table" appears in message 0 (system) ×44' in out["meta_error"]
-
-
-def test_bypass_problem_counts_train_and_gate_together():
-    """s41 submit 1: 36 of 49 is over 70% though neither eval alone decides it."""
-    reports = [{"summary": s, "results": r} for s, r in (bypassed_eval(22, 30), bypassed_eval(14, 19))]
-    assert bypass_problem(reports).startswith("36 of 49")
-    assert bypass_problem([{"summary": bypassed_eval(21, 30)[0], "results": []}]) is None  # exactly 70%
-
-
-def test_the_meta_agents_own_not_chosen_bypasses_go_back_to_it_and_dont_pause():
-    """s48, s50: qwen's code called get_recipe itself; every run "not chosen". Its mistake to fix."""
-    why = "sim action not chosen by the Task Runner: get_recipe glowstone"
-    reports = [{"summary": s, "results": r}
-               for s, r in (bypassed_eval(30, 30, why), bypassed_eval(19, 19, why))]
-    assert bypass_problem(reports) is None
+    meta = Meta({"prompt.md": "v1"})
+    out = session(repo, evals, meta, book)
+    assert out["meta_status"] != "paused" and out["submits"] == 1
+    assert "how the training runs ended: 25 bypassed · 5 done" in meta.results[0]
+    assert 'bypassed\n' in meta.read_task("t0")
+    assert '"table" appears in message 0 (system)' in meta.read_task("t0")
 
 
 def test_a_baseline_with_a_bypassed_run_stops_the_session_before_the_meta_agent(repo, book):
