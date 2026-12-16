@@ -28,6 +28,16 @@ def test_no_successes_counts_as_zero_efficiency():
     assert not decide_best(zero, BEST, zero, BEST).passed
 
 
+@pytest.mark.parametrize("gate, eff, passed", [
+    (0.842, 0.695, True),   # s57 submit 6: train tie, better held-back beats better efficiency
+    (0.684, 0.71, True),    # held-back tie too: efficiency decides
+    (0.684, 0.70, False),   # all level
+])
+def test_a_train_tie_goes_to_held_back_then_efficiency(gate, eff, passed):
+    best_gate = summary(success=0.684)
+    assert decide_best(summary(eff=eff), summary(success=gate), BEST, best_gate).passed is passed
+
+
 def test_a_drop_in_held_back_success_blocks_it_without_showing_numbers():
     d = decide_best(summary(success=0.6), summary(success=0.3), BEST, summary(success=0.4))
     assert not d.passed and "held-back" in d.reasons[0] and "0.3" not in d.reasons[0]

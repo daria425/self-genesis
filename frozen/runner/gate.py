@@ -2,11 +2,14 @@
 
 A candidate becomes the new best when, against the best so far:
 
-- train: success is higher, or equal with higher action efficiency;
-- gate (held-back): success doesn't drop.
+- gate (held-back): success doesn't drop;
+- train: success is higher; on a tie, held-back success is higher; on a tie there too, train
+  action efficiency is higher (revision 2026-12-16: efficiency alone broke train ties before, and
+  crowned s57's weakest held-back submit).
 
 No margins: a lucky run can be crowned now and then. Nothing is reverted either way, so the
-verdict is feedback to the Meta Agent and a pointer for us, not a filter on what it builds on.
+verdict steers the patience stop and points us at a commit; the Meta Agent never sees it. The
+session's final best is picked later by `scripts/finalize.py` from repeated evals.
 """
 
 from collections.abc import Mapping
@@ -32,16 +35,16 @@ def _efficiency(summary: Mapping[str, Any]) -> float:
 def decide_best(cand_train: Mapping[str, Any], cand_gate: Mapping[str, Any],
                 best_train: Mapping[str, Any], best_gate: Mapping[str, Any]) -> Decision:
     cs, bs = _success(cand_train), _success(best_train)
+    cg, bg = _success(cand_gate), _success(best_gate)
     ce, be = _efficiency(cand_train), _efficiency(best_train)
-    if cs > bs:
-        why = f"success {bs} → {cs}"
-    elif cs == bs and ce > be:
-        why = f"success level at {cs}, action_efficiency {be} → {ce}"
-    elif cs < bs:
+    if cs < bs:
         return Decision(False, (f"success lower than best: {bs} → {cs}",))
-    else:
-        return Decision(False, (f"success level at {cs}, action_efficiency not higher: {be} → {ce}",))
-    if _success(cand_gate) < _success(best_gate):
-        return Decision(False, (f"better on training ({why}) but worse on the held-back tasks "
-                                "(details withheld)",))
-    return Decision(True, (why,))
+    if cg < bg:
+        return Decision(False, ("worse on the held-back tasks (details withheld)",))
+    if cs > bs:
+        return Decision(True, (f"success {bs} → {cs}",))
+    if cg > bg:
+        return Decision(True, (f"success level at {cs}, higher on the held-back tasks",))
+    if ce > be:
+        return Decision(True, (f"success level at {cs}, action_efficiency {be} → {ce}",))
+    return Decision(False, (f"success level at {cs}, action_efficiency not higher: {be} → {ce}",))
