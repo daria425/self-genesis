@@ -1,0 +1,397 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>self-genesis · observability</title>
+<style>
+:root {
+  color-scheme: dark;
+  --bg: #121212; --surface-1: #191919; --surface-2: #222; --line: #2e2e2e;
+  --text-primary: #efefef; --text-secondary: #9c9c9c;
+  --series-1: #338ced; --series-2: #e76624;
+  --good: #0aac23; --warning: #d28e05; --critical: #eb6263;
+  --mono: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text-primary);
+       font: 14px/1.45 system-ui, -apple-system, Segoe UI, sans-serif; }
+header { display: flex; align-items: baseline; gap: 16px; padding: 14px 24px;
+         border-bottom: 1px solid var(--line); position: sticky; top: 0; background: var(--bg); z-index: 2; }
+header h1 { font-size: 15px; margin: 0; font-weight: 600; }
+header a { color: var(--text-secondary); text-decoration: none; }
+header .crumbs a:hover, a:hover { color: var(--text-primary); }
+header .right { margin-left: auto; color: var(--text-secondary); font-size: 12px; }
+main { padding: 20px 24px 60px; max-width: 1400px; }
+a { color: var(--series-1); text-decoration: none; }
+h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--text-secondary);
+     font-weight: 600; margin: 28px 0 10px; }
+.cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 12px; }
+.card { background: var(--surface-1); border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px; }
+.card h3 { margin: 0 0 8px; font-size: 12px; color: var(--text-secondary); font-weight: 600;
+           text-transform: uppercase; letter-spacing: .05em; }
+.big { font-size: 20px; font-weight: 600; margin-bottom: 4px; }
+.kv { display: grid; grid-template-columns: max-content 1fr; gap: 2px 12px; font-size: 13px; }
+.kv dt { color: var(--text-secondary); }
+.kv dd { margin: 0; font-variant-numeric: tabular-nums; }
+.alert { border-radius: 8px; padding: 10px 14px; margin-bottom: 8px; border: 1px solid; }
+.alert.critical { border-color: var(--critical); background: #2a1616; }
+.alert.warning { border-color: var(--warning); background: #2a2210; }
+.pill { display: inline-block; padding: 1px 8px; border-radius: 10px; font-size: 12px;
+        border: 1px solid var(--line); white-space: nowrap; }
+.pill.good { color: var(--good); border-color: var(--good); }
+.pill.warning { color: var(--warning); border-color: var(--warning); }
+.pill.critical { color: var(--critical); border-color: var(--critical); }
+.pill.muted { color: var(--text-secondary); }
+table { border-collapse: collapse; width: 100%; font-size: 13px; font-variant-numeric: tabular-nums; }
+th, td { text-align: left; padding: 6px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { color: var(--text-secondary); font-weight: 500; position: sticky; top: 49px; background: var(--bg); cursor: default; }
+th.sort { cursor: pointer; }
+tr.click { cursor: pointer; }
+tr.click:hover td { background: var(--surface-2); }
+.num { text-align: right; }
+.muted { color: var(--text-secondary); }
+.mono, pre { font-family: var(--mono); font-size: 12px; }
+pre { white-space: pre-wrap; word-break: break-word; margin: 0; background: var(--surface-2);
+      padding: 8px 10px; border-radius: 6px; max-height: 480px; overflow: auto; }
+.bar { height: 6px; background: var(--surface-2); border-radius: 3px; overflow: hidden; margin: 6px 0; }
+.bar > span { display: block; height: 100%; background: var(--series-1); border-radius: 3px; }
+.tl { display: flex; flex-direction: column; gap: 6px; }
+.tl .call { border-left: 2px solid var(--series-1); padding: 6px 10px; background: var(--surface-1); border-radius: 0 6px 6px 0; }
+.tl .action { border-left: 2px solid var(--line); padding: 6px 10px; }
+.tl .action.fail { border-left-color: var(--critical); }
+details > summary { cursor: pointer; color: var(--text-secondary); font-size: 12px; margin: 4px 0; }
+.msg { margin: 6px 0; }
+.msg .role { font-size: 11px; text-transform: uppercase; color: var(--text-secondary); letter-spacing: .05em; }
+.chart { background: var(--surface-1); border: 1px solid var(--line); border-radius: 8px; padding: 12px; }
+.legend { display: flex; gap: 16px; font-size: 12px; color: var(--text-secondary); margin-bottom: 6px; }
+.legend i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; vertical-align: -1px; }
+#tip { position: fixed; pointer-events: none; background: #000; border: 1px solid var(--line);
+       padding: 6px 8px; border-radius: 6px; font-size: 12px; display: none; z-index: 10; }
+.tail { max-height: 220px; }
+</style>
+</head>
+<body>
+<header>
+  <h1><a href="#/">self-genesis</a></h1>
+  <span class="crumbs" id="crumbs"></span>
+  <span class="right" id="updated"></span>
+</header>
+<main id="app">loading…</main>
+<div id="tip"></div>
+<script>
+const $ = (s, el = document) => el.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
+const f = (x, d = 3) => x == null ? "–" : (typeof x === "number" ? +x.toFixed(d) : x);
+const gb = b => b == null ? "–" : (b / 1e9).toFixed(1) + " GB";
+const dur = s => { if (s == null) return "–"; s = Math.round(s);
+  if (s < 90) return s + "s"; if (s < 5400) return Math.round(s / 60) + "m";
+  if (s < 172800) return (s / 3600).toFixed(1) + "h"; return Math.round(s / 86400) + "d"; };
+const pill = (text, kind = "muted") => `<span class="pill ${kind}">${esc(text)}</span>`;
+const STATE = {running: "good", ended: "muted", paused: "warning", died: "critical"};
+const OUTCOME = {new_best: "good", baseline: "muted", not_best: "muted"};
+async function api(p) { const r = await fetch("/api/" + p); if (!r.ok) throw new Error(p + ": " + r.status); return r.json(); }
+const sei = m => m ? `${f(m.success)} / ${f(m.action_efficiency)} / ${f(m.invalid, 1)}` : "–";
+
+let timer = null;
+function schedule(fn, ms) { clearTimeout(timer); timer = setTimeout(fn, ms); }
+function crumbs(...items) { $("#crumbs").innerHTML = items.map(([t, h]) => h ? `<a href="${h}">${esc(t)}</a>` : esc(t)).join(" / "); }
+function stamp() { $("#updated").textContent = "updated " + new Date().toLocaleTimeString(); }
+
+// ------------------------------------------------------------------ overview
+async function overview() {
+  crumbs();
+  const s = await api("status");
+  const app = $("#app");
+  app.innerHTML = alerts(s) + `<div class="cards">${laneCard(s)}${gpuCard(s)}${boxCard(s)}${creditCard(s)}</div>`
+    + `<h2>Sessions</h2>` + chart(s.sessions) + sessionsTable(s.sessions)
+    + `<h2>Recent runs</h2>` + recentRuns(s.recent_runs);
+  wireTips(); stamp();
+  schedule(route, 30000);
+}
+
+function alerts(s) {
+  const out = [];
+  const L = s.lane.log;
+  const runpod = s.gpu?.runpod || {};
+  const runningPods = (runpod.pods || []).filter(p => p.status === "RUNNING");
+  const lastSession = s.sessions.at(-1);
+  if (lastSession?.state === "died")
+    out.push(["critical", `Session ${lastSession.session} died: no live process and no end event (log quiet ${dur(L?.age_s)}).`]);
+  if (L?.stalled) out.push(["critical", `Session ${L.session} looks stalled: log quiet for ${dur(L.age_s)}.`]);
+  if (!s.lane.running.length && runningPods.length)
+    out.push(["warning", `Nothing is running but ${runningPods.length} pod(s) still bill: `
+      + runningPods.map(p => `${p.name || p.id} $${f(p.cost_per_hr, 2)}/h`).join(", ")]);
+  if (s.lane.running.length && s.gpu?.vllm && s.gpu.vllm.http !== 200)
+    out.push(["critical", `A session is running but the Task Runner endpoint answers ${s.gpu.vllm.http ?? "nothing"}.`]);
+  if (runpod.hours_left != null && runpod.hours_left < 6)
+    out.push(["warning", `RunPod credit for ~${runpod.hours_left} h at the current spend.`]);
+  if (s.box.cleanup?.length) out.push(["warning", "Box cleanup worth doing: " + s.box.cleanup.join("; ")]);
+  return out.map(([k, t]) => `<div class="alert ${k}">${esc(t)}</div>`).join("");
+}
+
+function laneCard(s) {
+  const L = s.lane.log;
+  if (!L) return `<div class="card"><h3>Lane</h3><div class="big">no improve log</div></div>`;
+  const sess = s.sessions.find(x => x.session === L.session);
+  const state = sess?.state || (L.alive ? "running" : "–");
+  let now = "";
+  if (state === "running" && L.phase === "eval") {
+    const pct = L.episodes_expected ? Math.round(100 * L.episodes_done / L.episodes_expected) : 0;
+    now = `<div>evaluating submit ${L.submit}: ${L.episodes_done}/${L.episodes_expected || "?"} episodes,
+      ${L.successes} succeeded</div><div class="bar"><span style="width:${pct}%"></span></div>
+      <div class="muted mono">${esc(L.evals.join(", "))}</div>`;
+  } else if (state === "running" && L.phase === "meta") {
+    now = `<div>Meta Agent working towards submit ${L.submit + 1}</div><div class="muted mono">${esc(L.last_meta)}</div>`;
+  } else if (sess) {
+    now = `<div class="muted">${esc(sess.last_event || "")}</div>`;
+  }
+  return `<div class="card"><h3>Lane</h3>
+    <div class="big"><a href="#/s/${esc(L.session)}">${esc(L.session)}</a> ${pill(state, STATE[state])}</div>
+    ${now}
+    <dl class="kv" style="margin-top:8px"><dt>log</dt><dd class="mono">${esc(L.file)}, last line ${dur(L.age_s)} ago</dd>
+    <dt>tmux</dt><dd>${esc(s.lane.tmux.join(", ") || "none")}</dd>
+    <dt>submits</dt><dd>${sess ? sess.submits : "–"}${sess?.best ? `, best submit ${sess.best.submit}` : ""}</dd></dl>
+    <details><summary>log tail</summary><pre class="tail">${esc(L.tail.join("\n"))}</pre></details></div>`;
+}
+
+function gpuCard(s) {
+  const g = s.gpu || {};
+  const v = g.vllm;
+  const rp = g.runpod || {};
+  const ours = (rp.pods || []).find(p => p.is_task_runner);
+  const up = v?.http === 200;
+  const others = (rp.pods || []).filter(p => !p.is_task_runner);
+  const gone = g.pod_id && rp.pods && !ours;
+  return `<div class="card"><h3>GPU pod</h3>
+    <div class="big">${g.pod_id ? esc(g.pod_id) : "no endpoint"} ${v ? pill(up ? "vLLM up" : `vLLM ${v.http ?? "down"}`, up ? "good" : "critical") : ""}</div>
+    <dl class="kv">
+      ${v ? `<dt>models</dt><dd class="mono">${esc(v.models.join(", ") || "–")} ${up ? `(${v.ms} ms)` : ""}</dd>` : ""}
+      ${ours ? `<dt>pod</dt><dd>${esc(ours.name)} · ${esc(ours.status)} · ${esc(ours.gpu || "")}</dd>
+        <dt>cost</dt><dd>$${f(ours.cost_per_hr, 2)}/h, up ${dur(ours.uptime_s)}</dd>` : ""}
+      ${gone ? `<dt>pod</dt><dd>${pill("not on RunPod: deleted", "muted")} · update TASK_RUNNER_URL when a new one is up</dd>` : ""}
+      ${rp.error ? `<dt>RunPod</dt><dd class="muted">${esc(rp.error)}</dd>` : ""}
+      ${rp.balance != null ? `<dt>balance</dt><dd>$${f(rp.balance, 2)} · $${f(rp.spend_per_hr, 2)}/h · ${rp.hours_left != null ? rp.hours_left + " h left" : "nothing billing"}</dd>` : ""}
+      ${others.length ? `<dt>other pods</dt><dd>${others.map(p => esc(`${p.name || p.id} ${p.status} $${f(p.cost_per_hr, 2)}/h`)).join("<br>")}</dd>` : ""}
+    </dl></div>`;
+}
+
+function boxCard(s) {
+  const b = s.box;
+  const memUsed = b.mem.total ? 1 - b.mem.available / b.mem.total : null;
+  const diskUsed = b.disk.used / b.disk.total;
+  return `<div class="card"><h3>Box · ${esc(b.host)}</h3>
+    <div class="big">${b.cleanup?.length ? pill("cleanup worth doing", "warning") : pill("healthy", "good")}</div>
+    <dl class="kv">
+      <dt>disk</dt><dd>${gb(b.disk.used)} of ${gb(b.disk.total)} (${Math.round(diskUsed * 100)}%)</dd>
+      <dt>memory</dt><dd>${memUsed == null ? "–" : Math.round(memUsed * 100) + "%"} used, ${gb(b.mem.available)} free</dd>
+      <dt>load</dt><dd>${b.load.map(x => x.toFixed(2)).join(" ")} on ${b.cpus} CPUs</dd>
+      <dt>uptime</dt><dd>${dur(b.uptime_s)}</dd>
+      <dt>runs/</dt><dd>${gb(b.runs?.bytes)} in ${b.runs?.entries ?? "–"} entries</dd>
+      <dt>docker</dt><dd>${b.docker.running ?? 0} running · ${gb(b.docker.reclaimable)} reclaimable</dd>
+      <dt>worktrees</dt><dd>${b.worktrees.length ? b.worktrees.map(w => esc(`${w.name} (${w.state || "?"})`)).join(", ") : "none"}</dd>
+    </dl></div>`;
+}
+
+function creditCard(s) {
+  const o = s.openrouter || {};
+  return `<div class="card"><h3>OpenRouter (Meta Agent)</h3>
+    ${o.error ? `<div class="muted">${esc(o.error)}</div>` :
+      `<div class="big">$${f(o.left, 2)} left</div><dl class="kv"><dt>used</dt><dd>$${f(o.used, 2)} of $${f(o.total, 2)}</dd></dl>`}
+  </div>`;
+}
+
+function chart(sessions) {
+  const rows = sessions.filter(s => s.best || s.baseline);
+  if (!rows.length) return "";
+  const W = Math.max(600, rows.length * 22 + 60), H = 200, L = 36, B = 28, T = 10;
+  const x = i => L + 12 + i * ((W - L - 24) / Math.max(1, rows.length - 1));
+  const y = v => T + (1 - v) * (H - T - B);
+  let g = "";
+  for (const t of [0, .25, .5, .75, 1]) g += `<line x1="${L}" x2="${W}" y1="${y(t)}" y2="${y(t)}" stroke="#2e2e2e"/>
+    <text x="${L - 6}" y="${y(t) + 4}" fill="#9c9c9c" font-size="11" text-anchor="end">${t}</text>`;
+  rows.forEach((s, i) => {
+    const step = rows.length > 30 ? Math.ceil(rows.length / 30) : 1;
+    if (i % step === 0) g += `<text x="${x(i)}" y="${H - 8}" fill="#9c9c9c" font-size="11" text-anchor="middle">${esc(s.session)}</text>`;
+    const m = s.best || s.baseline, tag = s.best ? `best (submit ${s.best.submit})` : "baseline only";
+    const tip = `${s.session} · ${tag}<br>train ${sei(m.train)}<br>held-back ${sei(m.held_back)}<br>${s.state}`;
+    const a = m.train?.success, h = m.held_back?.success;
+    if (a != null && h != null) g += `<line x1="${x(i)}" x2="${x(i)}" y1="${y(a)}" y2="${y(h)}" stroke="#444" stroke-width="2"/>`;
+    if (a != null) g += `<circle cx="${x(i)}" cy="${y(a)}" r="4.5" fill="var(--series-1)" stroke="var(--surface-1)" stroke-width="2"/>`;
+    if (h != null) g += `<circle cx="${x(i)}" cy="${y(h)}" r="4.5" fill="var(--series-2)" stroke="var(--surface-1)" stroke-width="2"/>`;
+    g += `<rect x="${x(i) - 9}" y="${T}" width="18" height="${H - T - B}" fill="transparent" data-tip="${esc(tip)}" data-href="#/s/${esc(s.session)}" style="cursor:pointer"/>`;
+  });
+  return `<div class="chart"><div class="legend"><span><i style="background:var(--series-1)"></i>train success (best)</span>
+    <span><i style="background:var(--series-2)"></i>held-back success (best)</span></div>
+    <div style="overflow-x:auto"><svg width="${W}" height="${H}" role="img" aria-label="Best success per session">${g}</svg></div></div>`;
+}
+
+function wireTips() {
+  const tip = $("#tip");
+  document.querySelectorAll("[data-tip]").forEach(el => {
+    el.addEventListener("mousemove", e => { tip.innerHTML = el.dataset.tip; tip.style.display = "block";
+      tip.style.left = (e.clientX + 14) + "px"; tip.style.top = (e.clientY + 14) + "px"; });
+    el.addEventListener("mouseleave", () => tip.style.display = "none");
+    if (el.dataset.href) el.addEventListener("click", () => location.hash = el.dataset.href);
+  });
+}
+
+function sessionsTable(sessions) {
+  const rows = [...sessions].reverse().map(s => `<tr class="click" onclick="location.hash='#/s/${esc(s.session)}'">
+    <td>${esc(s.session)}</td><td>${pill(s.state, STATE[s.state])}</td><td class="muted">${esc(s.started)}</td>
+    <td class="num">${s.submits}</td>
+    <td class="num">${f(s.baseline?.train?.success)} / ${f(s.baseline?.held_back?.success)}</td>
+    <td class="num">${s.best ? s.best.submit : "–"}</td>
+    <td class="num">${sei(s.best?.train)}</td><td class="num">${sei(s.best?.held_back)}</td>
+    <td class="muted">${esc((s.last_event || "").slice(0, 90))}</td></tr>`).join("");
+  return `<table style="margin-top:12px"><thead><tr><th>session</th><th>state</th><th>started</th><th class="num">submits</th>
+    <th class="num">baseline train / held</th><th class="num">best</th><th class="num">best train s / eff / inv</th>
+    <th class="num">best held-back s / eff / inv</th><th>last event</th></tr></thead><tbody>${rows}</tbody></table>`;
+}
+
+function recentRuns(runs) {
+  return `<table><tbody>${runs.map(r => `<tr class="click" onclick="location.hash='#/e/${esc(r.run_id)}'">
+    <td class="mono">${esc(r.run_id)}</td><td class="muted">${new Date(r.at * 1000).toLocaleString()}</td></tr>`).join("")}</tbody></table>`;
+}
+
+// ------------------------------------------------------------------ session
+async function session(name) {
+  crumbs([name]);
+  const s = await api("session/" + encodeURIComponent(name));
+  const hist = Object.fromEntries(s.history.map(h => [h.submit, h]));
+  const base = s.baseline_runs || {};
+  const runLinks = (r) => r ? Object.entries(r).filter(([k]) => k !== "commit")
+    .map(([k, v]) => `<a class="mono" href="#/e/${esc(v)}">${esc(k)}</a>`).join(" · ") : "";
+  const rows = s.progress.rows.map(r => {
+    const h = hist[r.submit];
+    const runs = r.submit === 0 ? runLinks(base) : runLinks(h?.runs);
+    const diff = s.diffs.includes(`submit${r.submit}.diff`)
+      ? ` · <a href="#" onclick="showDiff('${esc(name)}','submit${r.submit}.diff');return false">diff</a>` : "";
+    return `<tr><td class="num">${r.submit}</td><td class="muted">${esc(r.at)}</td><td>${pill(r.outcome, OUTCOME[r.outcome])}</td>
+      <td class="num">${sei(r.train)}</td><td class="num">${sei(r.held_back)}</td>
+      <td>${runs}${diff}${h?.changed ? `<div class="muted mono">${esc(h.changed.join(", "))}</div>` : ""}</td>
+      <td>${h ? `<details><summary>${esc(r.note)}</summary><pre>${esc(h.note)}</pre>
+        ${h.reasons ? `<div class="muted">${esc(h.reasons.join("; "))}</div>` : ""}</details>` : esc(r.note)}</td></tr>`;
+  }).join("");
+  const sum = s.summary;
+  $("#app").innerHTML = `<div class="big">${esc(name)} ${pill(sum.state, STATE[sum.state])}</div>
+    ${s.progress.events.map(e => `<div class="muted">${esc(e.at)} · ${esc(e.text)}</div>`).join("")}
+    <h2>Submits</h2><table><thead><tr><th class="num">#</th><th>at</th><th>outcome</th>
+    <th class="num">train s / eff / inv</th><th class="num">held-back s / eff / inv</th><th>runs</th><th>note</th></tr></thead>
+    <tbody>${rows}</tbody></table><div id="diff"></div>
+    ${s.diffs.filter(d => !d.startsWith("submit")).map(d => `<a href="#" onclick="showDiff('${esc(name)}','${esc(d)}');return false">${esc(d)}</a>`).join(" · ")}`;
+  stamp();
+  if (sum.state === "running") schedule(route, 30000);
+}
+
+async function showDiff(name, d) {
+  const r = await fetch(`/api/session/${encodeURIComponent(name)}/diff/${encodeURIComponent(d)}`);
+  const text = await r.json();
+  const lines = esc(text).split("\n").map(l => l.startsWith("+") && !l.startsWith("+++") ? `<span style="color:var(--good)">${l}</span>`
+    : l.startsWith("-") && !l.startsWith("---") ? `<span style="color:var(--critical)">${l}</span>` : l).join("\n");
+  $("#diff").innerHTML = `<h2>${esc(d)}</h2><pre style="max-height:70vh">${lines}</pre>`;
+  $("#diff").scrollIntoView({behavior: "smooth"});
+}
+
+// ------------------------------------------------------------------ eval
+let evalSort = {key: null, dir: 1};
+async function evalView(runId) {
+  const sess = runId.split("-")[0];
+  crumbs([sess, "#/s/" + sess], [runId]);
+  const e = await api("eval/" + encodeURIComponent(runId));
+  const sm = e.summary || {};
+  const cols = [["id", "task"], ["status", "status"], ["success", "ok"], ["action_steps", "actions"], ["optimal_steps", "optimal"],
+    ["efficiency", "eff"], ["invalid", "invalid"], ["waste", "waste"], ["model_calls", "calls"], ["cost", "cost"]];
+  const draw = () => {
+    const eps = [...e.episodes];
+    if (evalSort.key) eps.sort((a, b) => ((a[evalSort.key] ?? -1) > (b[evalSort.key] ?? -1) ? 1 : -1) * evalSort.dir);
+    $("#eps").innerHTML = `<table><thead><tr>${cols.map(([k, t]) => `<th class="sort" data-k="${k}">${t}</th>`).join("")}<th>tags / error</th></tr></thead>
+      <tbody>${eps.map(r => `<tr class="click" onclick="location.hash='#/e/${esc(runId)}/${esc(r.id)}'">
+        <td class="mono">${esc(r.id)}</td><td>${pill(r.status, r.status === "done" ? "muted" : "critical")}</td>
+        <td>${r.success ? pill("yes", "good") : pill("no", "critical")}</td>
+        <td class="num">${f(r.action_steps)}</td><td class="num">${f(r.optimal_steps)}</td><td class="num">${f(r.efficiency, 2)}</td>
+        <td class="num">${f(r.invalid)}</td><td class="num">${f(r.waste)}</td><td class="num">${f(r.model_calls)}</td>
+        <td class="num">${f(r.cost, 4)}</td><td class="muted">${esc(r.tags.join(" "))}${r.error ? `<div style="color:var(--critical)">${esc(r.error)}</div>` : ""}</td></tr>`).join("")}</tbody></table>`;
+    document.querySelectorAll("th.sort").forEach(th => th.onclick = () => {
+      evalSort = {key: th.dataset.k, dir: evalSort.key === th.dataset.k ? -evalSort.dir : 1}; draw(); });
+  };
+  $("#app").innerHTML = `<div class="big mono">${esc(runId)}</div>
+    <div class="muted">${esc(e.bucket)} · ${esc(e.model)} on ${esc(e.provider)} · harness ${esc(e.harness_hash)} · world ${esc(e.world_hash)}${e.rerun ? " · rerun" : ""}</div>
+    <div class="cards" style="margin-top:14px">
+      <div class="card"><h3>success</h3><div class="big">${f(sm.success_rate)}</div><div class="muted">${sm.scored}/${sm.tasks} scored · ${esc(JSON.stringify(sm.statuses || {}))}</div></div>
+      <div class="card"><h3>efficiency · invalid · waste</h3><div class="big">${f(sm.mean_action_efficiency)} · ${f(sm.mean_invalid_actions, 1)} · ${f(sm.mean_waste, 1)}</div>
+        <div class="muted">lookup ratio ${f(sm.mean_lookup_ratio)} · inventory checks ${f(sm.mean_inventory_checks, 1)}</div></div>
+      <div class="card"><h3>thinking</h3><div class="big">${f(sm.model_calls)} calls</div>
+        <div class="muted">${f(sm.reasoning_per_call)} reasoning/call · ${f(sm.cut_offs)} cut-offs · $${f(sm.cost)}</div></div>
+    </div>
+    <details style="margin-top:10px"><summary>success by tag</summary><table>${Object.entries(sm.by_tag || {}).map(([t, v]) =>
+      `<tr><td>${esc(t)}</td><td class="num">${v.n}</td><td class="num">${f(v.success_rate)}</td></tr>`).join("")}</table></details>
+    <h2>Episodes</h2><div id="eps"></div>`;
+  draw(); stamp();
+}
+
+// ------------------------------------------------------------------ episode
+function message(m) {
+  let body = m.content;
+  if (Array.isArray(body)) body = body.map(p => p.text ?? JSON.stringify(p)).join("\n");
+  const calls = (m.tool_calls || []).map(c => `→ ${c.function?.name}(${c.function?.arguments})`).join("\n");
+  return `<div class="msg"><span class="role">${esc(m.role)}${m.tool_call_id ? " · " + esc(m.tool_call_id.slice(-6)) : ""}</span>
+    <pre>${esc([body, calls].filter(Boolean).join("\n"))}</pre></div>`;
+}
+
+async function episode(runId, task) {
+  const sess = runId.split("-")[0];
+  crumbs([sess, "#/s/" + sess], [runId, "#/e/" + runId], [task]);
+  const ep = await api(`episode/${encodeURIComponent(runId)}/${encodeURIComponent(task)}`);
+  const g = ep.grade || {};
+  const tl = ep.timeline.map(t => {
+    if (t.kind === "action") return `<div class="action ${t.ok ? "" : "fail"}">
+      <span class="mono">#${t.step} ${esc(t.action)}(${esc((t.args || []).join(", "))})</span> ${t.ok ? "" : pill("failed", "critical")}
+      <div class="muted mono" style="white-space:pre-wrap">${esc(t.message)}</div></div>`;
+    const req = t.request || {};
+    const tc = t.tool_call;
+    return `<div class="call"><span class="muted">model call ${t.index + 1}</span> · ${esc(t.finish_reason)} · ${f(t.reasoning_tokens)} reasoning tokens · $${f(t.cost, 5)}
+      ${tc && typeof tc === "object" ? `<div class="mono">→ ${esc(JSON.stringify(tc))}</div>` : ""}
+      ${t.content ? `<pre>${esc(t.content)}</pre>` : ""}
+      ${t.reasoning ? `<details><summary>reasoning</summary><pre>${esc(t.reasoning)}</pre></details>` : ""}
+      <details><summary>sent: ${req.same_as_previous ?? 0} messages as before + ${(req.messages || []).length} new${req.tools ? " · tools changed" : ""}${req.tool_choice ? " · tool_choice " + esc(JSON.stringify(req.tool_choice)) : ""}</summary>
+        ${(req.messages || []).map(message).join("")}
+        ${req.tools ? `<details><summary>tools</summary><pre>${esc(JSON.stringify(req.tools, null, 1))}</pre></details>` : ""}</details></div>`;
+  }).join("");
+  $("#app").innerHTML = `<div class="big mono">${esc(task)} ${g.success ? pill("success", "good") : pill("failed", "critical")} ${pill(g.status, g.status === "done" ? "muted" : "critical")}</div>
+    <div class="muted">${esc((ep.tags || []).join(" "))} · start ${esc(JSON.stringify(ep.task?.start || {}))}</div>
+    ${g.error ? `<div class="alert critical" style="margin-top:10px">${esc(g.error)}</div>` : ""}
+    <div class="cards" style="margin-top:14px">
+      <div class="card"><h3>grade</h3><dl class="kv">
+        <dt>actions</dt><dd>${g.action_steps} vs optimal ${g.optimal_steps} (eff ${f(g.action_efficiency, 2)})</dd>
+        <dt>steps</dt><dd>${g.steps}</dd><dt>lookups</dt><dd>${g.recipe_lookups} vs ${g.reference_lookups} (${g.repeat_lookups} repeats)</dd>
+        <dt>inventory</dt><dd>${g.inventory_checks} checks</dd><dt>raw</dt><dd>${g.raw_gathered} vs ${g.optimal_raw} (waste ${g.waste})</dd>
+        <dt>invalid</dt><dd>${g.invalid_actions}</dd></dl>
+        ${(g.failures || []).length ? `<pre style="margin-top:8px">${esc(g.failures.join("\n"))}</pre>` : ""}</div>
+      <div class="card"><h3>model</h3><dl class="kv">${Object.entries(ep.usage || {}).map(([k, v]) => `<dt>${esc(k)}</dt><dd>${f(v, 5)}</dd>`).join("")}
+        <dt>harness</dt><dd>${esc(ep.harness_status)}</dd></dl></div>
+      <div class="card"><h3>optimal plan</h3><pre>${esc((ep.plan?.actions || []).map(a => a.join(" ")).join("\n"))}</pre></div>
+    </div>
+    <h2>Timeline</h2><div class="tl">${tl}</div>`;
+  stamp();
+}
+
+// ------------------------------------------------------------------ router
+async function route() {
+  clearTimeout(timer);
+  const parts = location.hash.replace(/^#\/?/, "").split("/").filter(Boolean).map(decodeURIComponent);
+  try {
+    if (parts[0] === "s") await session(parts[1]);
+    else if (parts[0] === "e" && parts.length >= 3) await episode(parts[1], parts.slice(2).join("/"));
+    else if (parts[0] === "e") await evalView(parts[1]);
+    else await overview();
+  } catch (err) {
+    $("#app").innerHTML = `<div class="alert critical">${esc(err.message)}</div>`;
+    schedule(route, 30000);
+  }
+}
+window.addEventListener("hashchange", () => { window.scrollTo(0, 0); route(); });
+route();
+</script>
+</body>
+</html>

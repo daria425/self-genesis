@@ -117,6 +117,10 @@ This is a collaboration, not a hand-the-keys-over build.
 - Decisions: ADRs live in `journal/`.
 - Logging: logging or structlog (later maybe) only, no raw debug prints
 
+## Observability
+
+`observability/` is our own dashboard, built so "is it done, how are the scores, is the pod still billing, does the box need cleaning" can be answered without asking. It shows the lane (session, submit, eval progress, died/stalled), every session's scores, box health, the GPU pod and credit, and each episode's trace (model calls, what was sent, actions, grade). It only reads: `runs/`, the improve logs, the box, and the RunPod and OpenRouter APIs. It runs on the box, bound to localhost, reached over an SSH tunnel, so keys stay in the box's `.env`. How to run it and what each view shows: `observability/README.md`.
+
 ## Cloud runs
 
 Long Meta Agent sessions run on a Hetzner VPS (CPX22: 2 vCPU, 4 GB, Ubuntu 26.04) so the laptop can be off; see `journal/0013`. The server is where runs happen; the laptop is where we edit and analyse. Don't run or commit on both.
@@ -147,5 +151,5 @@ Since 2026-12-09 the Task Runner runs on our own vLLM server instead of Liquid v
 - **Keep the same card** across runs we compare: the parity probe runs on an RTX 4090, so the scale baseline should too.
 - **After creating:** set `TASK_RUNNER_URL=https://<pod id>-8000.proxy.runpod.net/v1` in `.env` (and in the box's `.env` for sessions there), and wait until `/v1/models` answers before starting evals.
 - **Sessions and evals use the pod by default** (`TASK_RUNNER_PROVIDER = "self"` in `frozen/runner/episode.py`), so no pod means every eval fails its preflight. `scripts/eval.py --provider liquid` still runs on Liquid.
-- **Langfuse:** on the Core plan, 100k units a month are included, then $8 per 100k, and a session is ~33k units. Since 2026-12-09 the box's `.env` sets `LANGFUSE_TRACING_ENABLED=false`, so sessions there send nothing (the code still traces; the laptop still does). Nothing reads from Langfuse, and every Task Runner reply (reasoning, tool call), action and grade is in `runs/`, as are the Meta Agent's messages (`conversation.json`). **Not** in `runs/`: the messages and tools sent to the Task Runner on each call. Langfuse was the only record of them, so with tracing off they're lost for any harness that builds its own messages (since s18 on the box). Recording them in the episode report is planned (handoff 2026-12-12).
+- **Langfuse:** on the Core plan, 100k units a month are included, then $8 per 100k, and a session is ~33k units. Since 2026-12-09 the box's `.env` sets `LANGFUSE_TRACING_ENABLED=false`, so sessions there send nothing (the code still traces; the laptop still does). Nothing reads from Langfuse, and every Task Runner reply (reasoning, tool call), action and grade is in `runs/`, as are the Meta Agent's messages (`conversation.json`). Since 2026-12-12 (`06d14ab`) the messages and tools sent to the Task Runner on each call are in the episode report too (`model_calls[i].request`, compact; rebuild with `expand` in `frozen/runner/episode.py`). Box runs between s18 and then don't have them.
 - **Results aren't comparable across providers.** Liquid-served and self-served runs are separate arms, and cached evals never cross providers.
