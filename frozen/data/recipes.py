@@ -11,6 +11,8 @@ from functools import cached_property
 from pathlib import Path
 from typing import Literal
 
+from frozen.sim.rules import BASE, Rules
+
 RAW_DIR = Path(__file__).parent / "raw"
 
 SHAPED = "minecraft:crafting_shaped"
@@ -157,8 +159,9 @@ class _TagDir(Mapping):
 class RecipeBook:
     """All kept recipes, indexed by output item. Loads on first use."""
 
-    def __init__(self, raw_dir: Path = RAW_DIR):
+    def __init__(self, raw_dir: Path = RAW_DIR, rules: Rules = BASE):
         self._raw_dir = raw_dir
+        self.rules = rules  # tool tiers, fuel, crafting table: the world's rules (ADR-0018)
         self.tags = _TagDir(raw_dir / "tags" / "item")
         self.skipped: dict[str, str] = {}  # recipe id -> reason
 

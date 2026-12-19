@@ -14,7 +14,7 @@ from types import MappingProxyType
 from typing import Any
 
 from frozen.data.recipes import Ingredient, Recipe, RecipeBook, expand_tag, strip
-from frozen.sim.rules import CRAFTING_TABLE, FUEL, PICKAXE_TIER, STEP_CAP, TOOL_RULES
+from frozen.sim.rules import STEP_CAP, Rules
 
 Action = tuple  # ("craft", "stick"), ("inventory",), ...
 Outcome = tuple[bool, str, dict[str, Any]]  # (ok, message, data) returned by each handler
@@ -124,8 +124,8 @@ def _failed(message: str, *reasons: str, **details: Any) -> Outcome:
 
 # --- helpers ---------------------------------------------------------------------
 
-def _best_pickaxe_tier(inv: Mapping[str, int]) -> int:
-    held = (tier for tool, tier in PICKAXE_TIER.items() if inv.get(tool, 0) > 0)
+def _best_pickaxe_tier(inv: Mapping[str, int], rules: Rules) -> int:
+    held = (tier for tool, tier in rules.pickaxe_tier.items() if inv.get(tool, 0) > 0)
     return max(held, default=0)
 
 
@@ -158,7 +158,7 @@ def _allocate(
 def fuel_items(book: RecipeBook) -> list[tuple[str, int]]:
     """Every fuel item with its smelts-per-item, in burn-priority order (tags expanded)."""
     items: list[tuple[str, int]] = []
-    for key, value in FUEL.items():
+    for key, value in book.rules.fuel.items():
         names = expand_tag(key[1:], book.tags) if key.startswith(
             "#") else (key,)
         items.extend((name, value) for name in names)
@@ -190,8 +190,8 @@ def _gather(w: _Work, book: RecipeBook, resource: str) -> Outcome:
         if book.recipes_for(item):
             return _failed(fail + "it is not a raw resource; craft or smelt it instead", "not_raw")
         return _failed(fail + "unknown resource", "unknown_item")
-    needed = TOOL_RULES.get(item)
-    if needed and _best_pickaxe_tier(w.inv) < PICKAXE_TIER[needed]:
+    needed = book.rules.tool_rules.get(item)
+    if needed and _best_pickaxe_tier(w.inv, book.rules) < book.rules.pickaxe_tier[needed]:
         return _failed(fail + f"needs {needed} or better", "needs_tool", min_pickaxe=needed)
     w.inv[item] += 1
     return True, f"gathered 1 {item}", {"used": {}, "made": {item: 1}}
@@ -201,7 +201,7 @@ def _get_recipe(_w: _Work, book: RecipeBook, item: str) -> Outcome:
     item = strip(item)
     recipes = book.recipes_for(item)
     if recipes and item in book.raw_items:  # a storage-loop item: gatherable, and has recipes
-        needed = TOOL_RULES.get(item)
+        needed = book.rules.tool_rules.get(item)
         tool = f"needs {needed} or better" if needed else "no tool needed"
         data = {"item": item, "raw": True, "min_pickaxe": needed,
                 "recipes": [recipe_data(r) for r in recipes]}
@@ -211,7 +211,7 @@ def _get_recipe(_w: _Work, book: RecipeBook, item: str) -> Outcome:
         data = {"item": item, "raw": False, "recipes": [recipe_data(r) for r in recipes]}
         return True, f"{item} {describe_routes(recipes)}", data
     if item in book.raw_items:
-        needed = TOOL_RULES.get(item)
+        needed = book.rules.tool_rules.get(item)
         tool = f"needs {needed} or better" if needed else "no tool needed"
         data = {"item": item, "raw": True, "min_pickaxe": needed}
         return True, f"{item}: no recipe; it is a raw resource, gather it ({tool})", data
@@ -231,8 +231,9 @@ def _craft(w: _Work, book: RecipeBook, recipe_id: str) -> Outcome:
 
     used, short = _allocate(w.inv, recipe)
     problems, reasons = [], []
-    if recipe.needs_table and w.inv[CRAFTING_TABLE] < 1:
-        problems.append(f"needs a {CRAFTING_TABLE}")
+    table = book.rules.crafting_table
+    if recipe.needs_table and w.inv[table] < 1:
+        problems.append(f"needs a {table}")
         reasons.append("needs_table")
     if short:
         problems.append("missing " + ", ".join(

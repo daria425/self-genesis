@@ -1,7 +1,7 @@
 import pytest
 
 from frozen.data.recipes import RecipeBook
-from frozen.sim.rules import TOOL_RULES
+from frozen.sim.rules import TOOL_RULES, Rules
 from frozen.sim.sim import State, apply
 from frozen.solver.solver import Unsolvable, lookups_for, max_tier_needed, solve
 
@@ -108,3 +108,24 @@ def test_lookups_are_each_crafted_or_smelted_item_once_in_order_of_first_use(boo
 def test_solved_plan_carries_its_lookups(book):
     plan = solve("stick", {}, book)
     assert plan.lookups == lookups_for(plan.actions, book) and "stick" in plan.lookups
+
+
+def test_rules_on_the_book_drive_the_sim_and_the_solver(book):
+    # A world where iron needs no pickaxe: the sim lets you gather it bare-handed, and the
+    # optimal plan for an iron ingot skips the whole pickaxe chain.
+    easy = {k: v for k, v in TOOL_RULES.items() if k not in ("iron_ore", "raw_iron")}
+    world = RecipeBook(rules=Rules(tool_rules=easy))
+    _, base_gather = apply(State.start({}), ("gather", "iron_ore"), book)
+    _, easy_gather = apply(State.start({}), ("gather", "iron_ore"), world)
+    assert not base_gather.ok and easy_gather.ok
+
+    base_plan, easy_plan = solve("iron_ingot", {}, book), solve("iron_ingot", {}, world)
+    assert any(a[1].endswith("_pickaxe") for a in base_plan.actions)
+    assert not any(a[1].endswith("_pickaxe") for a in easy_plan.actions)
+    assert easy_plan.steps < base_plan.steps
+    assert replay(easy_plan, {}, world).inv.get("iron_ingot", 0) >= 1
+
+
+def test_rules_reject_a_tool_rule_naming_a_pickaxe_with_no_tier():
+    with pytest.raises(ValueError, match="no tier"):
+        Rules(tool_rules={"iron_ore": "bronze_pickaxe"})

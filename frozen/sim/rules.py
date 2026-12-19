@@ -1,9 +1,16 @@
-"""World rules for the sim, as plain constants (see journal/0002 and journal/0006).
+"""World rules for the sim (see journal/0002, journal/0006 and ADR-0018).
 
 Anything no recipe produces is gatherable bare-handed (plus the storage-loop base items
-in frozen.data.recipes.GATHERABLE_LOOP_ITEMS), except the items listed in TOOL_RULES,
+in frozen.data.recipes.GATHERABLE_LOOP_ITEMS), except the items listed in `tool_rules`,
 which need at least that pickaxe tier.
+
+The rules are data (`Rules`), carried by the recipe book (`book.rules`), so a changed world
+can swap them. `BASE` is the original world; the module constants below are its values.
 """
+
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from types import MappingProxyType
 
 # Pickaxe tiers, weakest first. Golden mines like wooden.
 PICKAXE_TIER = {
@@ -54,4 +61,29 @@ FUEL = {
 CRAFTING_TABLE = "crafting_table"
 
 # Max actions per episode, info actions included. Kept well above any optimal plan.
+# Not part of a world: every world gets the same budget.
 STEP_CAP = 200
+
+
+def _frozen(m: Mapping) -> Mapping:
+    return MappingProxyType(dict(m))
+
+
+@dataclass(frozen=True)
+class Rules:
+    """The rules of one world. Read-only."""
+
+    pickaxe_tier: Mapping[str, int] = field(default_factory=lambda: _frozen(PICKAXE_TIER))
+    tool_rules: Mapping[str, str] = field(default_factory=lambda: _frozen(TOOL_RULES))
+    fuel: Mapping[str, int] = field(default_factory=lambda: _frozen(FUEL))  # burn-priority order
+    crafting_table: str = CRAFTING_TABLE
+
+    def __post_init__(self) -> None:
+        for name in ("pickaxe_tier", "tool_rules", "fuel"):
+            object.__setattr__(self, name, _frozen(getattr(self, name)))
+        unknown = set(self.tool_rules.values()) - set(self.pickaxe_tier)
+        if unknown:
+            raise ValueError(f"tool rules name pickaxes with no tier: {sorted(unknown)}")
+
+
+BASE = Rules()

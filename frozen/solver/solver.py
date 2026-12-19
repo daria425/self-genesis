@@ -20,7 +20,6 @@ from dataclasses import dataclass
 import pulp
 
 from frozen.data.recipes import Recipe, RecipeBook, strip
-from frozen.sim.rules import CRAFTING_TABLE, PICKAXE_TIER, TOOL_RULES
 from frozen.sim.sim import Action, Sim, State, apply, fuel_items
 
 BIG_M = 10_000  # upper bound on any single count, for "needs at least one" rules
@@ -58,6 +57,7 @@ def relevant(target: str, book: RecipeBook) -> tuple[set[str], dict[str, Recipe]
     recipes: dict[str, Recipe] = {}
     frontier = [target]
     fuels = [item for item, _ in fuel_items(book)]
+    rules = book.rules
 
     def add(item: str) -> None:
         if item not in items:
@@ -75,13 +75,13 @@ def relevant(target: str, book: RecipeBook) -> tuple[set[str], dict[str, Recipe]
                 for option in ing.any_of:
                     add(option)
             if r.needs_table:
-                add(CRAFTING_TABLE)
+                add(rules.crafting_table)
             if r.kind == "smelt":
                 for fuel in fuels:
                     add(fuel)
-        if item in TOOL_RULES:
-            tier = PICKAXE_TIER[TOOL_RULES[item]]
-            for pickaxe, t in PICKAXE_TIER.items():
+        if item in rules.tool_rules:
+            tier = rules.pickaxe_tier[rules.tool_rules[item]]
+            for pickaxe, t in rules.pickaxe_tier.items():
                 if t >= tier:
                     add(pickaxe)
     return items, recipes
@@ -103,7 +103,8 @@ def max_tier_needed(item: str, book: RecipeBook) -> int:
                     if option not in seen:
                         seen.add(option)
                         frontier.append(option)
-    tiers = [PICKAXE_TIER[TOOL_RULES[i]] for i in seen if i in TOOL_RULES]
+    rules = book.rules
+    tiers = [rules.pickaxe_tier[rules.tool_rules[i]] for i in seen if i in rules.tool_rules]
     return max(tiers, default=0)
 
 
@@ -114,6 +115,7 @@ def _solve_counts(
 ) -> tuple[Counter, int]:
     """Optimal action counts as a Counter of actions, plus the raw cost."""
     items, recipes = relevant(target, book)
+    rules = book.rules
     # Variables are created by iterating `items`. A set's order depends on the hash seed, and
     # HiGHS breaks ties by variable order, so without sorting the plan can differ per process.
     items = sorted(items)
@@ -169,17 +171,17 @@ def _solve_counts(
     if table_runs:
         has_table = var("Binary")
         prob += pulp.lpSum(table_runs) <= BIG_M * has_table
-        prob += final[CRAFTING_TABLE] >= has_table
+        prob += final[rules.crafting_table] >= has_table
 
     def tier_of(raw_item: str) -> int:
-        return PICKAXE_TIER[TOOL_RULES[raw_item]] if raw_item in TOOL_RULES else 0
+        return rules.pickaxe_tier[rules.tool_rules[raw_item]] if raw_item in rules.tool_rules else 0
 
     for tier in sorted({tier_of(i) for i in gathers} - {0}):
         has_tier = var("Binary")
         needing = [gathers[i] for i in gathers if tier_of(i) == tier]
         prob += pulp.lpSum(needing) <= BIG_M * has_tier
         # Only pickaxes that don't need this tier themselves (or that we start with) count.
-        usable = [final[p] for p in items if PICKAXE_TIER.get(p, 0) >= tier
+        usable = [final[p] for p in items if rules.pickaxe_tier.get(p, 0) >= tier
                   and (start.get(p, 0) > 0 or max_tier_needed(p, book) < tier)]
         prob += pulp.lpSum(usable) >= has_tier
 
