@@ -6,6 +6,7 @@
 # stopped batch resumes. Runs one eval at a time (the box has 4 GB). Needs the Task Runner pod.
 set -uo pipefail
 cd "$(dirname "$0")/.."
+export PATH="$HOME/.local/bin:$PATH"  # uv, also in a bare tmux shell
 BEST=${1:?usage: worlds_eval.sh <harness commit> [reps]}
 REPS=${2:-3}
 
