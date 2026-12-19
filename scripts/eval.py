@@ -14,6 +14,7 @@ container per task (ADR-0022), never in this process.
 import argparse
 import json
 import logging
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -27,9 +28,19 @@ from frozen.runner.episode import TASK_RUNNER_MODEL, TASK_RUNNER_PROVIDER  # noq
 from frozen.data.worlds import WORLDS  # noqa: E402
 from frozen.runner.eval import RUNS, run_eval  # noqa: E402
 from frozen.tasks.tasks import BUCKETS  # noqa: E402
-from scripts.generate import extract_harness  # noqa: E402
 
 log = logging.getLogger("eval")
+
+
+def extract_harness(root: Path, commit: str) -> Path:
+    """The commit's `harness/`, exactly, in a folder beside the repo; returns that harness dir."""
+    dest = root.parent / f"{root.name}-sessions" / f"gen-{commit}"
+    shutil.rmtree(dest, ignore_errors=True)
+    dest.mkdir(parents=True)
+    archive = subprocess.run(["git", "archive", commit, "harness"], cwd=root, check=True,
+                             capture_output=True).stdout
+    subprocess.run(["tar", "-x", "-C", str(dest)], input=archive, check=True)
+    return dest / "harness"
 
 
 def main() -> None:
