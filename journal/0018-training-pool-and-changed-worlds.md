@@ -79,3 +79,15 @@ Evaluate the bare harness and the best harness so far (s19 submit 4) on both cha
 3. Data: oracle trajectories (solver plan plus its lookups, replayed in the sim) and self-distilled trajectories (the best harness on the pool, ~4 samples per task, successes kept by final inventory, prompt swapped for the bare one).
 4. LoRA SFT on lfm-1.7B (new dependencies: `peft`, `trl`), served with vLLM `--enable-lora`.
 5. Arms: bare, best harness, oracle LoRA, self-distilled LoRA, LoRA + best harness; on held-back plus both changed worlds, with repeats.
+
+## Revision 2026-12-19: changed worlds built
+
+Built as `frozen/data/worlds.py` (`world(name)`, seed 18, so each world is the same on every build), selected with `scripts/eval.py --world renamed|changed`. The rules became data first (`Rules` on the recipe book, `book.rules`; `BASE` unchanged), so the sim and solver play any world without further changes. The step cap stays global.
+
+- **renamed** as decided: a seeded word-level map over every id, pickaxes, fuel tags and the crafting table included. All 60 tasks keep their optimal length.
+- **changed**, kept mild: 30% of craft recipes change exactly one number (yield or one ingredient count, ±1, never below 1); smelting is untouched; 30% of gather rules move one pickaxe tier (at most iron); every fuel value moves by a quarter (coal 8 → 6, planks 1 → 2). 289 of 1,275 recipes differ; 44 of the 60 tasks get a different optimal plan.
+- **Two guards**, both found by solving the 60 tasks in the first draft:
+  - Recipes on a cycle (9 nuggets ↔ 1 ingot) never change: a changed number there can give out more than it takes, and the solver plans items from nothing.
+  - No ore moves to a tier whose pickaxe is made from it (deepslate iron ore needing an iron pickaxe). The solver won't count a pickaxe as the tool for its own ingredients, so every iron-tier item became unsolvable (8 tasks).
+- **Tasks** (`in_world` in `frozen/tasks/tasks.py`): same ids, items translated, re-solved; a task broken in the world or outside the picker's band (5–60 from an empty start, from 3 with a starting inventory) is dropped and listed in the report's `dropped`. Today both worlds keep all 60.
+- The report records `world`; a variant's `world_hash` is the content hash plus `:<name>`, so its evals never stand in for the base world's. Base hashes keep their old form.

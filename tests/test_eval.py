@@ -2,9 +2,9 @@ import json
 import threading
 
 from frozen.llm.client import Completion
-from frozen.runner.eval import infra_ids, run_eval, summarize, world_hash
+from frozen.runner.eval import harness_hash, infra_ids, run_eval, summarize, world_hash
 from inprocess import InProcess
-from frozen.tasks.tasks import load
+from frozen.tasks.tasks import load, load_pool
 
 
 def result(id_, tags, success=True, status="done", efficiency=0.5, invalid=0, waste=0,
@@ -101,6 +101,30 @@ def test_infra_errors_are_played_once_more_and_the_second_result_counts(tmp_path
     assert json.loads((tmp_path / "r" / "train.json").read_text())["rerun"] == out["rerun"]
 
 
+def test_pool_tasks_played_by_a_harness_elsewhere_are_recorded_as_such(tmp_path):
+    """Generating training data (ADR-0023): the pool's tasks, and the hash of the harness that
+    played them, not of the repo's own `harness/`."""
+    pool = load_pool()[:2]
+    harness = tmp_path / "gen" / "harness"
+    harness.mkdir(parents=True)
+    (harness / "prompt.md").write_text("source harness")
+
+    class Client:
+        def check_supported(self, params):
+            pass
+
+        def __call__(self, messages, **params):
+            done = {"id": "d", "type": "function", "function": {"name": "done", "arguments": "{}"}}
+            return Completion(tool_calls=(done,), finish_reason="tool_calls")
+
+    out = run_eval("pool", InProcess(), client=Client(), out_dir=tmp_path, run_id="g",
+                   specs=pool, harness_dir=harness)
+    assert [r["id"] for r in out["results"]] == [s.id for s in pool]
+    assert out["bucket"] == "pool" and out["harness_hash"] == harness_hash(harness)
+    assert out["harness_hash"] != harness_hash()
+    assert (tmp_path / "g" / "pool.json").exists()
+
+
 def test_world_hash_follows_what_scores_a_run_and_ignores_the_rest_of_the_runner(tmp_path):
     for d in ("sim", "runner"):
         (tmp_path / d).mkdir()
@@ -115,3 +139,41 @@ def test_world_hash_follows_what_scores_a_run_and_ignores_the_rest_of_the_runner
     before = world_hash(tmp_path)  # the bypass rules live in the episode runner: s44 reused a
     (tmp_path / "runner" / "episode.py").write_text("v2")  # baseline from before its rule
     assert world_hash(tmp_path) != before
+
+
+def test_a_variant_world_plays_its_own_names_and_drops_tasks_it_breaks(tmp_path, monkeypatch):
+    """ADR-0018: the real eval runner in a changed world, only the HTTP client faked. In
+    `renamed` the sim answers in the world's names; a task out of the step band is dropped, not
+    played; and each run keeps its own world hash."""
+    from frozen.data.worlds import world
+
+    from frozen.tasks.tasks import TaskSpec
+
+    glowstone = next(s for s in load() if s.id == "glowstone")
+    specs = [glowstone, TaskSpec("short", "stick", "train")]  # 3 steps from nothing: dropped
+    monkeypatch.setattr("frozen.runner.eval.load", lambda bucket: specs)
+    log_word = world("renamed").translate("oak_log")
+
+    class Client:
+        def check_supported(self, params):
+            pass
+
+        def __call__(self, messages, **params):
+            first = not any(m["role"] == "tool" for m in messages)
+            call = ({"name": "gather", "arguments": json.dumps({"resource": log_word})} if first
+                    else {"name": "done", "arguments": "{}"})
+            return Completion(tool_calls=({"id": "c", "type": "function", "function": call},),
+                              finish_reason="tool_calls")
+
+    ren = run_eval("train", InProcess(), client=Client(), out_dir=tmp_path, run_id="r",
+                   world="renamed")
+    assert ren["world"] == "renamed" and list(ren["dropped"]) == ["short"]
+    assert ren["world_hash"] == world_hash(name="renamed") != world_hash()
+    first = ren["results"][0]["report"]["log"][0]
+    assert first["ok"] and log_word in first["message"]
+
+    chg = run_eval("train", InProcess(), client=Client(), out_dir=tmp_path, run_id="c",
+                   world="changed")
+    assert [r["id"] for r in chg["results"]] == ["glowstone"]
+    assert list(chg["dropped"]) == ["short"]
+    assert json.loads((tmp_path / "c" / "train.json").read_text())["world"] == "changed"

@@ -5,7 +5,7 @@ recipes are indexed by output on first use; tags are read by name only when need
 """
 
 import json
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from functools import cached_property
 from pathlib import Path
@@ -162,8 +162,31 @@ class RecipeBook:
     def __init__(self, raw_dir: Path = RAW_DIR, rules: Rules = BASE):
         self._raw_dir = raw_dir
         self.rules = rules  # tool tiers, fuel, crafting table: the world's rules (ADR-0018)
-        self.tags = _TagDir(raw_dir / "tags" / "item")
+        self.tags: Mapping[str, dict] = _TagDir(raw_dir / "tags" / "item")
         self.skipped: dict[str, str] = {}  # recipe id -> reason
+        self.loop_gatherable = GATHERABLE_LOOP_ITEMS
+
+    @classmethod
+    def built(
+        cls, recipes: Iterable[Recipe], tags: Mapping[str, dict], rules: Rules,
+        loop_gatherable: Iterable[str],
+    ) -> "RecipeBook":
+        """A book from recipes in memory, not the raw snapshot: a changed world (ADR-0018).
+
+        `tags` holds only what something still expands by name (fuel tags), in the raw
+        `{"values": [...]}` form.
+        """
+        book = cls.__new__(cls)
+        book._raw_dir = None
+        book.rules = rules
+        book.tags = dict(tags)
+        book.skipped = {}
+        book.loop_gatherable = frozenset(loop_gatherable)
+        index: dict[str, list[Recipe]] = {}
+        for r in recipes:
+            index.setdefault(r.output, []).append(r)
+        book.__dict__["_by_output"] = index  # fills the cached property
+        return book
 
     @cached_property
     def _by_output(self) -> dict[str, list[Recipe]]:
@@ -205,9 +228,9 @@ class RecipeBook:
     @cached_property
     def raw_items(self) -> frozenset[str]:
         """Gatherable items: used as an ingredient somewhere and no recipe produces them,
-        plus GATHERABLE_LOOP_ITEMS."""
+        plus the storage-loop base items (`loop_gatherable`)."""
         used = {item for r in self.all() for ing in r.ingredients for item in ing.any_of}
-        return frozenset((used - self._by_output.keys()) | GATHERABLE_LOOP_ITEMS)
+        return frozenset((used - self._by_output.keys()) | self.loop_gatherable)
 
     @cached_property
     def loop_items(self) -> frozenset[str]:

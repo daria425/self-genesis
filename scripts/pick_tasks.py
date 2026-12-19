@@ -24,6 +24,7 @@ sys.path.insert(0, str(ROOT))
 
 from frozen.data.recipes import RecipeBook  # noqa: E402
 from frozen.solver.solver import Plan, SolverError, Unsolvable, items_text, plan_lines, solve  # noqa: E402
+from frozen.tasks.tasks import MIN_START_STEPS as TASK_MIN_START, STEP_BAND  # noqa: E402
 from scripts.survey_tasks import quirks as plan_quirks  # noqa: E402
 
 SURVEY = ROOT / "frozen" / "tasks" / "survey.csv"
@@ -32,13 +33,13 @@ PLANS = ROOT / "frozen" / "tasks" / "plans.md"
 
 log = logging.getLogger("pick_tasks")
 
-MIN_STEPS, MAX_STEPS = 5, 60
+MIN_STEPS, MAX_STEPS = STEP_BAND
 BANDS = [(5, 9), (10, 19), (20, 39), (40, 60)]
 PER_BAND = {(5, 9): 16, (10, 19): 16, (20, 39): 16, (40, 60): 12}
 SEED = 20261130
 SPLIT = {"train": 0.5, "gate": 0.3, "held_out": 0.2}
 START_SHARE = 0.25  # share of each bucket that gets a non-empty start
-MIN_START_STEPS = 3  # a start must leave at least this many optimal steps...
+MIN_START_STEPS = TASK_MIN_START  # a start must leave at least this many optimal steps...
 MIN_START_SHARE = 0.5  # ...and at least this share of the empty-start optimum
 # Hand-review swaps, drawn item -> replacement, applied after the draw. Keeps the final list
 # reproducible from SEED + SWAPS.

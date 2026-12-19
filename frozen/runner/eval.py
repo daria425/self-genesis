@@ -26,12 +26,13 @@ from typing import Any
 
 from langfuse import get_client, propagate_attributes
 
+from frozen.data import worlds
 from frozen.data.recipes import RecipeBook
 from frozen.llm.client import OpenRouterChat, chat_for
 from frozen.runner.container import ContainerPlayer
 from frozen.runner.episode import TASK_RUNNER_MODEL, TASK_RUNNER_PROVIDER, run_episode
 from frozen.runner.play import Player, Task
-from frozen.tasks.tasks import Bucket, TaskSpec, load
+from frozen.tasks.tasks import Bucket, Pool, TaskSpec, in_world, load
 
 log = logging.getLogger(__name__)
 
@@ -62,11 +63,13 @@ def harness_hash(root: Path = HARNESS_DIR) -> str:
     return content_hash([root], root)
 
 
-def world_hash(root: Path = FROZEN_DIR) -> str:
+def world_hash(root: Path = FROZEN_DIR, name: str = "base") -> str:
     """Content hash of the parts of `frozen/` that decide a score: recipes, sim, grader,
     solver, tasks. A cached eval is only reused on the same world (ADR-0014 changed the sim's
-    messages, and a pre-change baseline must not stand in for a new one)."""
-    return content_hash([root / d for d in WORLD], root)
+    messages, and a pre-change baseline must not stand in for a new one). A variant world's
+    name is part of it (ADR-0018), so its evals never stand in for the base world's."""
+    content = content_hash([root / d for d in WORLD], root)
+    return content if name == "base" else f"{content}:{name}"
 
 
 def _round(x: float | None) -> float | None:
@@ -149,7 +152,7 @@ def _one(spec: TaskSpec, player: Player, client: OpenRouterChat, book: RecipeBoo
 
 
 def run_eval(
-    bucket: Bucket,
+    bucket: Bucket | Pool,
     player: Player | None = None,
     client: OpenRouterChat | None = None,
     book: RecipeBook | None = None,
@@ -160,25 +163,36 @@ def run_eval(
     provider: str = TASK_RUNNER_PROVIDER,
     session_id: str | None = None,
     tags: Sequence[str] = (),
+    specs: Sequence[TaskSpec] | None = None,
+    harness_dir: Path = HARNESS_DIR,
+    world: str = "base",
 ) -> dict[str, Any]:
     """Run every task in `bucket`; write and return
-    `{run_id, bucket, model, provider, harness_hash, world_hash, session_id, summary, results}`.
+    `{run_id, bucket, world, model, provider, harness_hash, world_hash, session_id, summary,
+    dropped, results}`.
 
     The Langfuse session defaults to the run id; the improvement loop passes its own so an
     iteration's evals sit together. `player` runs the harness: by default `harness/` in its
     container (ADR-0022). The preflight loads it there, so no Docker or a harness that doesn't
-    load stops the eval before any task.
+    load stops the eval before any task. `specs` and `harness_dir` are for generating training
+    data (ADR-0023): the pool's tasks, played by a harness checked out elsewhere. `world` names
+    a variant (ADR-0018: `renamed`, `changed`): the tasks are set in it, and those it breaks or
+    moves out of the step band are listed in `dropped` and not played.
     """
-    player = player or ContainerPlayer(HARNESS_DIR)
+    player = player or ContainerPlayer(harness_dir)
     client = client or chat_for(provider)
-    book = book or RecipeBook()
+    variant = worlds.world(world, book or RecipeBook())
+    book = variant.book
     # build the lazy indexes before threads share the book
     book.all(), book.get("stick"), book.smelting_for("iron_ore"), book.raw_items
     client.check_supported({**player.params(), "model": model, "provider": provider})
     run_id = run_id or datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
     session_id = session_id or run_id
-    version, world = harness_hash(), world_hash()
-    specs = load(bucket)
+    version, world_version = harness_hash(harness_dir), world_hash(name=world)
+    specs, dropped = in_world(list(specs) if specs is not None else load(bucket), variant)
+    if dropped:
+        log.info("eval %s: %d tasks dropped in world %s: %s", run_id, len(dropped), world,
+                 "; ".join(f"{k}: {v}" for k, v in dropped.items()))
     workers = workers or len(specs)  # every task at once: an eval lasts about its longest episode
     log.info("eval %s: %d %s tasks, model %s on %s, %d workers",
              run_id, len(specs), bucket, model, provider, workers)
@@ -197,10 +211,10 @@ def run_eval(
         results = [again.get(r["id"], r) for r in results]
     get_client().flush()
 
-    out = {"run_id": run_id, "bucket": bucket, "model": model, "provider": provider,
-           "harness_hash": version, "world_hash": world,
-           "session_id": session_id,
-           "summary": summarize(results), "rerun": rerun, "results": results}
+    out = {"run_id": run_id, "bucket": bucket, "world": world, "model": model,
+           "provider": provider, "harness_hash": version, "world_hash": world_version,
+           "session_id": session_id, "summary": summarize(results), "rerun": rerun,
+           "dropped": dropped, "results": results}
     path = out_dir / run_id / f"{bucket}.json"
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(out, indent=2) + "\n")
