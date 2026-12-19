@@ -148,7 +148,37 @@ One session is one conversation. Every submit is scored and the result comes bac
 | `read_task(task)`                        | The full run of one training task: its grade, the optimal plan and every action taken         |
 | `submit(note)`                           | Scores the current harness on the training tasks; the result comes back into the conversation |
 
+## Does it carry over to a world lfm hasn't seen?
+
+_In progress (2026-12-19): first of three repeats. Numbers will be replaced with ranges once all three are in._
+
+Before training anything, we checked whether qwen's best harness (s59) helps in worlds that differ from the one it was built in. Two versions of the world, each built the same way every time:
+
+- **Changed:** real names, different numbers. About a fifth of recipes make or need one more or one less (a log might make 3 planks instead of 4), a few ores need a different pickaxe, and fuel burns for a different number of smelts.
+- **Renamed:** same rules, made-up words. Every word in every name is swapped for a fake one, used consistently, so `oak_log` becomes `randol_bisisk` and `oak_planks` becomes `randol_pandan`. A torch is a `flilend`.
+
+Success, train / held-back / held_out (first repeat):
+
+| Harness     | Original world     | Changed numbers   | Renamed            |
+| ----------- | ------------------ | ----------------- | ------------------ |
+| Bare        | 0.33 / 0.11 / 0.09 | 0.23 / 0.26 / 0.09 | 0.17 / 0.00 / 0.09 |
+| s59's best  | 0.93 / 0.95 / 1.0  | 0.93 / … / …      | 0.17 / 0.11 / 0.09 |
+
+**Changed numbers barely matter.** The harness keeps its lead when yields, tools and fuel are different. What it teaches lfm (look recipes up, read the numbers, plan the tools) is a habit, not a memorised recipe book.
+
+**Made-up names wipe the lead out.** With the harness, lfm does no better than without it. Its own reasoning shows why:
+
+- **The harness's advice points at names that no longer exist.** _"Let's inspect earlier references: 'Logs: `<type>_log` … (oak_log, stripped_warped_stem)'. So oak_log is a resource. So gather oak_log."_ That reference is from s59's prompt. `oak_log` was tried 49 times across the train tasks.
+- **lfm falls back on the Minecraft it knows.** _"I could attempt to get recipe for 'table'"_: `crafting_table`, `table`, `workbench`, `plank`, `log`, all unknown here.
+- **It misreads things it would recognise with real names.** "one of prurv|tas" means either of two items (in the original world, coal or charcoal). lfm took it for a single item: _"Let's try get_recipe for 'one of prurv|tas' directly."_
+
+**Takeaway:** what the harness search found is real, but some of it rests on the small model already knowing the names. Even bare lfm halves its score when the words are unfamiliar. For fine-tuning, the changed-numbers world is the fair test of "learned habits vs memorised world". The renamed world asks something harder: can a 1.7B model work in a game where it knows none of the words?
+
 ## Next
+
+**The question:** can a small model learn, in its weights, the habits an automated harness search found for it, so it keeps the gains without the harness, even in a world whose rules it has never seen?
+
+The Meta Agent's search reliably lifts lfm from 0.16 to about 0.8 on unseen tasks, but those gains live in the scaffolding. Next we distil them: fine-tune lfm on its own successful runs with the harness taken away, then test everything in changed versions of the world, so real habits (look things up, count yields, get fuel first) can be told apart from a memorised world. Every outcome tells us something, including "harness gains don't transfer".
 
 - **Now testing: qwen on the same rules as sol (s56–s59), then sol again on the final rules.** lfm choosing every action wasn't enough: sol's harness dictated each move and lfm copied it. So now lfm makes every lookup itself, harness code runs in a sealed container that holds nothing but the harness, and only fixed advice in the prompt may name items; anything the code writes while a task runs may not. Under these rules sol scored 0.84–0.95 held-back (s40–s42, single evals), in qwen's earlier range, passing item names as riddles ("join the words crafting and table with an underscore"). Riddles only carry general knowledge, which the changed worlds below will test. qwen's first try on these rules (s44–s47) was thrown out because of our own bug, and the next two (s48–s55) were stopped to fix how sessions react to flagged runs (see takeaways).
 - **Training lfm itself:** move the best harness's habits into lfm's weights (LoRA), trained on a pool of 331 tasks outside the eval (built). Changed worlds (renamed items, changed rules) come with it, to tell learned habits from a memorised world. The comparison, on the changed worlds:
