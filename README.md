@@ -150,19 +150,17 @@ One session is one conversation. Every submit is scored and the result comes bac
 
 ## Does it carry over to a world lfm hasn't seen?
 
-_In progress (2026-12-19): first of three repeats. Numbers will be replaced with ranges once all three are in._
-
 Before training anything, we checked whether qwen's best harness (s59) helps in worlds that differ from the one it was built in. Two versions of the world, each built the same way every time:
 
 - **Changed:** real names, different numbers. About a fifth of recipes make or need one more or one less (a log might make 3 planks instead of 4), a few ores need a different pickaxe, and fuel burns for a different number of smelts.
 - **Renamed:** same rules, made-up words. Every word in every name is swapped for a fake one, used consistently, so `oak_log` becomes `randol_bisisk` and `oak_planks` becomes `randol_pandan`. A torch is a `flilend`.
 
-Success, train / held-back / held_out (first repeat):
+Success on train / held-back / final-test tasks, range over 3 evals each (2026-12-20):
 
-| Harness     | Original world     | Changed numbers   | Renamed            |
-| ----------- | ------------------ | ----------------- | ------------------ |
-| Bare        | 0.33 / 0.11 / 0.09 | 0.23 / 0.26 / 0.09 | 0.17 / 0.00 / 0.09 |
-| s59's best  | 0.93 / 0.95 / 1.0  | 0.93 / … / …      | 0.17 / 0.11 / 0.09 |
+| Harness    | Original world                    | Changed numbers                   | Renamed                      |
+| ---------- | --------------------------------- | --------------------------------- | ---------------------------- |
+| Bare       | 0.23–0.33 / 0.11–0.21 / 0.09–0.18 | 0.20–0.23 / 0.16–0.26 / 0.09–0.27 | 0.13–0.17 / 0.00 / 0.09      |
+| s59's best | 0.90–0.93 / 0.89–0.95 / 0.82–1.0  | 0.83–0.93 / 0.84–0.95 / 0.91–1.0  | 0.13–0.17 / 0.05–0.11 / 0.09 |
 
 **Changed numbers barely matter.** The harness keeps its lead when yields, tools and fuel are different. What it teaches lfm (look recipes up, read the numbers, plan the tools) is a habit, not a memorised recipe book.
 

@@ -7,6 +7,8 @@
 # stopped batch resumes. Needs the Task Runner pod.
 # One eval at a time leaves the GPU idle while it waits on its slowest episode, so with ONLY_REP
 # the worlds run as three lanes at once, WORKERS (default 8) episodes per eval, to fit the box's 4 GB.
+# POD_ID=<id>: delete that RunPod pod when the batch ends, so it stops billing (needs RUNPOD_API_KEY
+# in .env). Leave it out when another batch still uses the pod.
 set -uo pipefail
 cd "$(dirname "$0")/.."
 export PATH="$HOME/.local/bin:$PATH"  # uv, also in a bare tmux shell
@@ -40,3 +42,17 @@ else
   done
 fi
 echo "=== done $(date -u +%H:%M)"
+
+if [ -n "${POD_ID:-}" ]; then
+  key=$(grep -E '^RUNPOD_API_KEY=' .env | cut -d= -f2- | tr -d "\"'")
+  gql() { curl -sS -H "Content-Type: application/json" -H "Authorization: Bearer $key" \
+            -d "{\"query\":\"$1\"}" https://api.runpod.io/graphql; }
+  for try in 1 2 3; do
+    gql "mutation { podTerminate(input: {podId: \\\"$POD_ID\\\"}) }" > /dev/null
+    pods=$(gql "{ myself { pods { id } } }")
+    if [[ "$pods" == *'"pods"'* && "$pods" != *"$POD_ID"* ]]; then echo "=== pod $POD_ID deleted"; exit 0; fi
+    sleep 30
+  done
+  echo "!!! pod $POD_ID NOT deleted, it is still billing: $pods"
+  exit 1
+fi
