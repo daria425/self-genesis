@@ -11,6 +11,7 @@
 # in .env). Leave it out when another batch still uses the pod.
 # MODEL=<name>: play with that model from the server (e.g. a fine-tuned lfm) instead of plain lfm;
 # its reports go to runs/w-<world>-<arm>-<name>-r<n>/, beside plain lfm's.
+# ARMS=bare: play only the bare harness. Default: "bare <harness commit>", both.
 set -uo pipefail
 cd "$(dirname "$0")/.."
 export PATH="$HOME/.local/bin:$PATH"  # uv, also in a bare tmux shell
@@ -18,12 +19,13 @@ BEST=${1:?usage: worlds_eval.sh <harness commit> [reps]}
 REPS=${2:-3}
 ONLY_REP=${3:-}
 MODEL=${MODEL:-}
+ARMS=${ARMS:-bare $BEST}
 TAG=${MODEL:+-${MODEL//\//_}}  # "" for plain lfm
 if [ -n "${POD_ID:-}" ]; then bash scripts/delete_pod.sh --check || exit 1; fi  # don't start what can't clean up
 
-lane() {  # rep world [eval.py args]: every arm and bucket of one world, one eval at a time
+lane() {  # rep world [eval.py args]: every arm in ARMS and every bucket of one world, one eval at a time
   local rep=$1 world=$2; shift 2
-  for arm in bare "$BEST"; do
+  for arm in $ARMS; do
     for bucket in train gate held_out; do
       id="w-$world-$arm$TAG-r$rep"
       if [ -f "runs/$id/$bucket.json" ]; then echo "skip $id/$bucket"; continue; fi
