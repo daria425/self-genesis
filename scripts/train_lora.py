@@ -43,6 +43,19 @@ def load(path: Path, tokenizer) -> list[tuple[list[int], int]]:
         return [encode(json.loads(line), tokenizer) for line in f]
 
 
+def fix_positions(model) -> None:
+    """transformers 5.27.1 ignores lfm's `partial_rotary_factor`: its full-attention layers should
+    give positions to only the first half of each head's frequencies. Set the rest to 0, as Liquid's
+    own code and vLLM do. Without this, training sees a slightly different lfm than the one that
+    plays, and more so the longer the input (validation loss 0.82 instead of vLLM's 0.49)."""
+    rotary = model.model.rotary_emb
+    for layer_type in rotary.layer_types:
+        share = model.config.rope_parameters[layer_type].get("partial_rotary_factor", 1.0)
+        for name in ("inv_freq", "original_inv_freq"):
+            freqs = getattr(rotary, f"{layer_type}_{name}")
+            freqs[int(share * len(freqs)):] = 0
+
+
 def summed_loss(model, ids: list[int], n_target: int) -> torch.Tensor:
     """Cross-entropy summed over the target tokens. Only their logits are computed: the whole
     sequence's would be several GB (128k vocabulary)."""
@@ -89,6 +102,7 @@ def main() -> None:
     device = "cuda" if torch.cuda.is_available() else "cpu"
     model = AutoModelForCausalLM.from_pretrained(args.model, revision=revision,
                                                  dtype=torch.bfloat16).to(device)
+    fix_positions(model)
     model.config.use_cache = False
     model = get_peft_model(model, LoraConfig(
         r=args.rank, lora_alpha=2 * args.rank, target_modules="all-linear", task_type="CAUSAL_LM"))
