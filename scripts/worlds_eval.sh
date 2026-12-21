@@ -9,22 +9,27 @@
 # the worlds run as three lanes at once, WORKERS (default 8) episodes per eval, to fit the box's 4 GB.
 # POD_ID=<id>: delete that RunPod pod when the batch ends, so it stops billing (needs RUNPOD_MASTER_KEY
 # in .env). Leave it out when another batch still uses the pod.
+# MODEL=<name>: play with that model from the server (e.g. a fine-tuned lfm) instead of plain lfm;
+# its reports go to runs/w-<world>-<arm>-<name>-r<n>/, beside plain lfm's.
 set -uo pipefail
 cd "$(dirname "$0")/.."
 export PATH="$HOME/.local/bin:$PATH"  # uv, also in a bare tmux shell
 BEST=${1:?usage: worlds_eval.sh <harness commit> [reps]}
 REPS=${2:-3}
 ONLY_REP=${3:-}
+MODEL=${MODEL:-}
+TAG=${MODEL:+-${MODEL//\//_}}  # "" for plain lfm
 if [ -n "${POD_ID:-}" ]; then bash scripts/delete_pod.sh --check || exit 1; fi  # don't start what can't clean up
 
 lane() {  # rep world [eval.py args]: every arm and bucket of one world, one eval at a time
   local rep=$1 world=$2; shift 2
   for arm in bare "$BEST"; do
     for bucket in train gate held_out; do
-      id="w-$world-$arm-r$rep"
+      id="w-$world-$arm$TAG-r$rep"
       if [ -f "runs/$id/$bucket.json" ]; then echo "skip $id/$bucket"; continue; fi
       extra=("$@")
       [ "$arm" != bare ] && extra+=(--harness "$arm")
+      [ -n "$MODEL" ] && extra+=(--model "$MODEL")
       echo "=== $(date -u +%H:%M) $id $bucket"
       uv run python scripts/eval.py "$bucket" --world "$world" --run-id "$id" "${extra[@]}" \
         || echo "!!! $id $bucket failed"
@@ -34,7 +39,7 @@ lane() {  # rep world [eval.py args]: every arm and bucket of one world, one eva
 
 if [ -n "$ONLY_REP" ]; then
   for world in base renamed changed; do
-    lane "$ONLY_REP" "$world" --workers "${WORKERS:-8}" > "runs/worlds-eval-r$ONLY_REP-$world.log" 2>&1 &
+    lane "$ONLY_REP" "$world" --workers "${WORKERS:-8}" > "runs/worlds-eval$TAG-r$ONLY_REP-$world.log" 2>&1 &
   done
   wait
 else

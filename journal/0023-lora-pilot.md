@@ -46,3 +46,8 @@ Generation: ~1,324 episodes at ~1.75 episodes/min (from eval timings) ≈ 12–1
 - **Source harness:** s59 submit 5 (`024fc8f`), a prompt change only. Over 3 evals in the original world: 0.90–0.93 train, 0.89–0.95 held-back, 0.82–1.0 held_out; it keeps its lead in the changed world and loses it in the renamed one (README).
 - **Data world:** the pool is played in the original world only. s59 barely succeeds in the renamed world, so there's little to learn there, and the changed world stays unseen, the clean test of habits vs memory.
 - **One example per move** replaces one per run (the alternative above becomes the decision). The input is exactly what lfm was sent for that move: bare system prompt and tools, the task, earlier moves without their reasoning; the target is that move's reasoning and tool call. This matches inference, which one sequence per run didn't. To keep the ~15× token cost down, about one move in five is kept per run (hashed by run, task and move, so stable), always the first move and the closing `done`. Validation is still split by task.
+
+## Revision 2026-12-21: how training is built
+
+- **`scripts/train_lora.py` is our own short loop** on `transformers` and `peft`; `trl` is dropped, since training only on the last turn, one example at a time, needed little else. The versions are pinned in the script's instructions and installed on the pod, not in an optional dependency group.
+- **2 epochs**, the adapter saved after each. A timed test comes first, and the full run waits for its numbers.
