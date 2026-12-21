@@ -7,7 +7,7 @@
 # stopped batch resumes. Needs the Task Runner pod.
 # One eval at a time leaves the GPU idle while it waits on its slowest episode, so with ONLY_REP
 # the worlds run as three lanes at once, WORKERS (default 8) episodes per eval, to fit the box's 4 GB.
-# POD_ID=<id>: delete that RunPod pod when the batch ends, so it stops billing (needs RUNPOD_API_KEY
+# POD_ID=<id>: delete that RunPod pod when the batch ends, so it stops billing (needs RUNPOD_MASTER_KEY
 # in .env). Leave it out when another batch still uses the pod.
 set -uo pipefail
 cd "$(dirname "$0")/.."
@@ -15,6 +15,7 @@ export PATH="$HOME/.local/bin:$PATH"  # uv, also in a bare tmux shell
 BEST=${1:?usage: worlds_eval.sh <harness commit> [reps]}
 REPS=${2:-3}
 ONLY_REP=${3:-}
+if [ -n "${POD_ID:-}" ]; then bash scripts/delete_pod.sh --check || exit 1; fi  # don't start what can't clean up
 
 lane() {  # rep world [eval.py args]: every arm and bucket of one world, one eval at a time
   local rep=$1 world=$2; shift 2
