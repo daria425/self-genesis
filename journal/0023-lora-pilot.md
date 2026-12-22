@@ -51,3 +51,19 @@ Generation: ~1,324 episodes at ~1.75 episodes/min (from eval timings) ≈ 12–1
 
 - **`scripts/train_lora.py` is our own short loop** on `transformers` and `peft`; `trl` is dropped, since training only on the last turn, one example at a time, needed little else. The versions are pinned in the script's instructions and installed on the pod, not in an optional dependency group.
 - **2 epochs**, the adapter saved after each. A timed test comes first, and the full run waits for its numbers.
+
+## Revision 2026-12-22: position bug, retrain, result
+
+- **Bug:** `transformers` 5.27.1 ignores lfm's `partial_rotary_factor: 0.5` on its 6 full-attention layers, so training saw position information vLLM (and Liquid's own code) never uses. Found by scoring the same 100 validation moves in both: plain lfm 0.82 in training code vs 0.49 in vLLM. Evals were unaffected (they run on vLLM). `train_lora.py` now zeroes those frequencies (`fix_positions`, `a290d77`); after the fix plain lfm scores 0.489 in both.
+- **Retrain** (`runs/lora/024fc8f-rope`), settings otherwise unchanged: validation loss 0.489 → 0.185 (epoch 1) → 0.174 (epoch 2); 0.176 through vLLM. The first adapter (unfixed) was 0.273 through vLLM.
+- **Serving:** vLLM 0.34 loads the adapter directly, but only knows `gate_proj`, which transformers saves as `g_proj`; `scripts/vllm_adapter.py` writes a renamed copy.
+- **Result** (epoch 2, bare harness, 60 tasks × 3 worlds × 3 reps; train / held-back / held_out success):
+
+  | World   | Plain lfm                         | Trained lfm                       |
+  | ------- | --------------------------------- | --------------------------------- |
+  | base    | 0.23–0.33 / 0.11–0.21 / 0.09–0.18 | 0.87–0.93 / 0.84–0.95 / 0.82–0.91 |
+  | changed | 0.20–0.23 / 0.16–0.26 / 0.09–0.27 | 0.90–0.97 / 0.90–0.95 / 0.91–1.0  |
+  | renamed | 0.13–0.17 / 0.00 / 0.09           | 0.17–0.20 / 0.05–0.10 / 0.09      |
+
+  The decision rule (point 6) is met in base and changed, by far more than the rerun spread; trained lfm with the bare harness matches plain lfm with s59's harness. In renamed it isn't (held-back 0.05–0.10 vs 0.00 is one or two tasks, inside the spread; held_out equal). There lfm guesses real Minecraft names for raw materials and ends 45 of 180 games with a text reply (`unparseable`; none in the other worlds). Possible follow-up, not decided: train on copies with names randomly swapped, test on an unseen name set.
+- **Cost:** retrain pod ~7.5 h, eval pod ~9.2 h (trained lfm's games run longer than plain lfm's), both $0.89/h.

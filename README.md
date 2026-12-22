@@ -1,17 +1,19 @@
 # Self-Genesis: self-improvement in a Minecraft crafting world
 
-This project explores self-improvement in AI systems through the lens of Minecraft crafting. A small model plays crafting tasks in a simulated world, and a second model reads how it did and rewrites the prompts, tools and code around it, without touching its weights. Every change is scored against tasks the improver never sees. The next step is to then finetune the model to see if a better harness an move into its weights
+This project explores self-improvement in AI systems through the lens of Minecraft crafting. A small model plays crafting tasks in a simulated world, and a second model reads how it did and rewrites the prompts, tools and code around it, without touching its weights. Every change is scored against tasks the improver never sees. We then fine-tuned the small model on its own winning games with the improved harness, to see whether the harness's gains can move into its weights.
 
 Run-by-run details live in the git history and `journal/`.
 
 ## Current scores
 
-_Last updated 2026-12-20. Each row is 3 evals, shown as the range._
+_Last updated 2026-12-22. Each row is 3 evals, shown as the range._
 
 | Harness                           | Train success | Train efficiency | Held-back success | Held-back efficiency | Final test success |
 | --------------------------------- | :-----------: | :--------------: | :---------------: | :------------------: | :----------------: |
 | **Bare lfm**                      |   0.23–0.33   |    0.59–0.68     |     0.11–0.21     |      0.43–0.73       |     0.09–0.18      |
 | **s59: harness improved by qwen** |   0.90–0.93   |    0.60–0.67     |     0.89–0.95     |      0.57–0.66       |      0.82–1.0      |
+| **Trained lfm, bare harness**     |   0.87–0.93   |    0.65–0.69     |     0.84–0.95     |      0.58–0.66       |     0.82–0.91      |
+| _GPT-6.2-sol, bare harness_ ¹     |      1.0      |       0.88       |        1.0        |         0.89         |        1.0         |
 
 **How to read it**
 
@@ -21,8 +23,10 @@ _Last updated 2026-12-20. Each row is 3 evals, shown as the range._
 - **Bare** means the starting harness: a plain prompt and loop, no changes by the Meta Agent.
 - **s59** is qwen's latest session under the final rules (lfm makes every move, see takeaways); its row is the session's best harness.
 - **Final test** is 11 tasks nobody looks at until the end.
+- **Trained lfm** is lfm fine-tuned on its own winning games with s59's harness, then played with the bare harness (see "Did it move into the weights?").
+- ¹ **GPT-6.2-sol** is a frontier model playing instead of lfm, for reference: 1 eval, not 3, and without the bare harness's temperature setting, which it refuses.
 
-**Where we are:** qwen's harness changes take lfm from solving about 1 task in 4 to about 9 in 10, on tasks it never saw as well. Efficiency is the gap: it has stayed around 0.6–0.7 across sessions. Repeat evals matter: one eval can flatter a harness (s30's best scored 0.89 held-back once, 0.68–0.74 over three).
+**Where we are:** qwen's harness changes take lfm from solving about 1 task in 4 to about 9 in 10, on tasks it never saw as well. Fine-tuning lfm on its own wins with that harness gets the same 9 in 10 with the harness taken away. Efficiency is the gap: it has stayed around 0.6–0.7 across sessions and after training, against 0.88 for a frontier model. Repeat evals matter: one eval can flatter a harness (s30's best scored 0.89 held-back once, 0.68–0.74 over three).
 
 ## Timeline
 
@@ -43,6 +47,8 @@ timeline
         s40–s59 : lfm makes every lookup, the harness may not name items, sealed container : sol 0.84–0.95; qwen 0.89–0.95 (s59) after two false starts (s44–s55)
     section other worlds
         Dec 19 : s59 tested in changed and renamed worlds : holds with changed numbers, lost with made-up names
+    section fine-tuning
+        Dec 22 : lfm trained on s59's wins, played with the bare harness : 0.84–0.95, as good as s59's harness, also with changed numbers
 ```
 
 ## Takeaways for self-improving systems so far
@@ -50,8 +56,8 @@ timeline
 What we changed around the Meta Agent, and what each change did. We never told it what fix to make; we changed what it could see and do.
 The idea that the more an agent can see directly, the more capable it is, is the prevalent theme.
 
-- **Highlighting task specific constraints** Its prompt says the Task Runner is a small 1.7B model whose thinking is most of each run's cost, and that heavy instructions make it overthink. Once the Meta Agent could also see that thinking (s13), its own note said it shortened the prompt "to reduce cut-off risk", and it moved recipe parsing into code. Cut-offs fell from a fifth of runs to 0–1 per eval.
-- **Directing it to errors we want to fix** Cut-offs ("output limit reached during reasoning; no action returned") and text-only replies ("replied with text instead of a tool call") got their own names in its results. In two of the four sessions s14–s17, it wrote recovery code: when the Task Runner replies with text, re-ask for one tool call, up to 3 times. We can't prove the naming caused that (the same setup found it in some sessions and not others), but the one session without the name never found it.
+- **Highlighting task specific constraints.** Its prompt says the Task Runner is a small 1.7B model whose thinking is most of each run's cost, and that heavy instructions make it overthink. Once the Meta Agent could also see that thinking (s13), its own note said it shortened the prompt "to reduce cut-off risk", and it moved recipe parsing into code. Cut-offs fell from a fifth of runs to 0–1 per eval.
+- **Directing it to errors we want to fix.** Cut-offs ("output limit reached during reasoning; no action returned") and text-only replies ("replied with text instead of a tool call") got their own names in its results. In two of the four sessions s14–s17, it wrote recovery code: when the Task Runner replies with text, re-ask for one tool call, up to 3 times. We can't prove the naming caused that (the same setup found it in some sessions and not others), but the one session without the name never found it.
 - **Its bugs should be its feedback, not our outage.** Twice a broken harness was treated as infrastructure failure and paused the session: a `NameError` (s13), and a history-trimming helper that sent malformed messages (s18). Now both are graded as failed runs, with the error shown to the Meta Agent so it can fix them.
 - **Rules belong in code, not in the prompt.** When we swapped in a frontier Meta Agent (GPT-6.2-sol, s32–s35), its first change in every session was a planner written in plain code that played the task itself; lfm stayed only as a fallback that never ran. Nothing stopped it, because "lfm makes the decisions" was an assumption in our docs, not something the system checked. Any required step an agent can skip for a better score will be skipped, unless code the agent can't edit makes skipping it fail the run.
 - **A rule's false alarms cost as much as its loopholes.** The naming rule (s40 onward) flagged any word in the harness's text that lfm then used, so plain advice like "logs make planks" ended runs when lfm guessed `gather log`. sol quietly reworded its prompt around it; qwen couldn't, and a whole night of qwen sessions (s44–s47) was lost. The warning signs were there from the first eval (most runs flagged, even one run of the untouched starting harness), but nothing stopped the run. Now every run records exactly what the small model was sent, so a rule change is replayed over past runs before it costs anything. A session won't start if the starting harness is flagged, and it stops if after three submits nothing beats the start by a clear margin.
@@ -142,19 +148,31 @@ Success on train / held-back / final-test tasks, range over 3 evals each (2026-1
 
 **Takeaway:** what the harness search found is real, but some of it rests on the small model already knowing the names. Even bare lfm halves its score when the words are unfamiliar. For fine-tuning, the changed-numbers world is the fair test of "learned habits vs memorised world". The renamed world asks something harder: can a 1.7B model work in a game where it knows none of the words?
 
+## Did it move into the weights?
+
+**Yes, in the worlds where the names are real.** We fine-tuned lfm (a small LoRA adapter) on about 15,000 moves from its own winning games with s59's harness, on 331 tasks outside the eval, all in the original world. The training showed it the bare prompt and tools, not s59's, so whatever helped had to end up in the weights. Then we took the harness away.
+
+Success on train / held-back / final-test tasks, bare harness, range over 3 evals each (2026-12-22):
+
+| lfm         | Original world                    | Changed numbers                   | Renamed                      |
+| ----------- | --------------------------------- | --------------------------------- | ---------------------------- |
+| Plain       | 0.23–0.33 / 0.11–0.21 / 0.09–0.18 | 0.20–0.23 / 0.16–0.26 / 0.09–0.27 | 0.13–0.17 / 0.00 / 0.09      |
+| **Trained** | 0.87–0.93 / 0.84–0.95 / 0.82–0.91 | 0.90–0.97 / 0.90–0.95 / 0.91–1.0  | 0.17–0.20 / 0.05–0.10 / 0.09 |
+| _GPT-6.2-sol_ ¹ | 1.0 / 1.0 / 1.0                 | 1.0 / 1.0 / 1.0                   | 1.0 / 1.0 / 1.0              |
+
+- **It learned habits, not recipes.** Trained lfm on its own does as well as plain lfm with s59's harness, and just as well in the changed-numbers world it never trained on, where the recipes it saw are wrong. Efficiency stays around 0.6–0.7, like s59's: the habits came across, the waste came with them.
+- **Made-up names still beat it,** as they beat s59's harness. It follows the recipe chain correctly, then reaches for real Minecraft names for the raw materials (`gather oak_log`, `gather oak`: "unknown resource") instead of looking up the made-up ones it was just shown. A quarter of its renamed games end with it giving up in plain text. What the harness taught, and what training copied, still leans on knowing Minecraft. GPT-6.2-sol wins every renamed game, so the world is solvable; it's the small model that needs the familiar words.
+- **A bug that only showed up in one tool.** The first training run used a library version that ignored one of lfm's settings (how far apart words are, on a quarter of its layers), so training saw a slightly different model from the one that plays. A trained model that "works" can hide this: the first adapter already won most games. Comparing the loss on the same moves in both tools caught it (0.82 vs 0.49 before any training), and we retrained with the fix.
+
 ## Next
 
-**The question:** can a small model learn, in its weights, the habits an automated harness search found for it, so it keeps the gains without the harness, even in a world whose rules it has never seen?
+The harness's gains moved into the weights, except with made-up names. What's left, in all three worlds:
 
-The harness search reliably lifts lfm from about 0.2 to about 0.9 on unseen tasks, but those gains live in the scaffolding. Next we distil them: fine-tune lfm (LoRA) on its own successful runs with s59's harness, on a pool of 331 tasks outside the eval, then take the harness away. Every outcome tells us something, including "harness gains don't transfer". The comparison, in all three worlds:
-
-- bare harness + plain lfm: the floor
-- best harness + plain lfm: done above
-- **bare harness + trained lfm: did the gains move into the weights?** (the main result)
-- best harness + trained lfm: do the two add up?
-- bare harness + lfm trained on the solver's perfect plans: the ceiling, and a check for memorising (it should do well in the original world and drop when the rules change)
+- **Made-up names:** train on copies of the games with every name swapped for random ones, then test on a fresh set of names. Can lfm learn to read the game instead of recognising Minecraft?
+- **Efficiency:** train lfm on the solver's perfect plans. How much of the 0.6–0.7 vs 0.88 gap is learnable? It's also a check for memorising: it should do well in the original world and drop when the rules change.
+- **Stacking:** best harness + trained lfm. Do the two add up, or do the same job?
 
 Later:
 
 - memory or compaction for the Meta Agent's growing context, so sessions can run longer.
-- experiment with removing guardrails we implemented to prevent GPT-6.2-sol from cheating (writing planner code and dictating recipes), as well as compare with other frontier models.Will they find the same loopholes and cheat again? Would enforcing this in the prompt without any additional guardrails change the outcome?
+- experiment with removing guardrails we implemented to prevent GPT-6.2-sol from cheating (writing planner code and dictating recipes), as well as compare with other frontier models. Will they find the same loopholes and cheat again? Would enforcing this in the prompt without any additional guardrails change the outcome?
